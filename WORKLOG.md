@@ -5,6 +5,14 @@ Newest entries go at the top of "Log". Update this file whenever code changes.
 
 ## Log
 
+### 2026-12-13 — Isolate 16:9 video frame & clean up YouTube UI clash
+
+- **Player Layout Redesign (`static/index.html`)**:
+  - Contained the YouTube IFrame inside a rounded 16:9 `#video-frame-wrapper` positioned cleanly below the frosted header and filter bar (`padding-top: 112px`), preventing YouTube's title/avatar overlay from colliding with the `DemoShorts` logo and genre chips.
+  - Added `.video-pause-scrim` (`backdrop-filter: blur(8px)`) when paused or restricted so YouTube's paused `"More videos"` shelf and bottom watermark are cleanly hidden behind the centered `#paused-indicator` play icon.
+  - Compacted `.action-sidebar` using `.action-item` wrappers (`44px` buttons) cleanly below the video frame so `Like`, `Save`, `Replay`, `Prev`, and `Next` never overlap the video or bottom metadata/scrubber.
+  - Verified visually in live browser testing (both playing and paused states) and ran all 47 unit tests (`OK`).
+
 ### 2026-12-12 — Auto-skip owner-restricted YouTube embeds & autoplay fallback
 
 - **Playback Resilience (`static/index.html`)**:

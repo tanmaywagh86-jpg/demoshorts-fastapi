@@ -72,22 +72,25 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
-      padding: 14px 16px 8px;
-      background: linear-gradient(180deg, rgba(0,0,0,0.9) 0%, rgba(0,0,0,0) 100%);
+      padding: 12px 16px 8px;
+      background: rgba(11, 13, 19, 0.96);
       pointer-events: auto;
     }
 
     /* Genre Filter & Search Bar */
     .filter-bar {
       position: absolute;
-      top: 56px;
+      top: 52px;
       left: 0;
       right: 0;
       z-index: 38;
       display: flex;
       align-items: center;
       gap: 8px;
-      padding: 4px 16px 8px;
+      padding: 6px 16px 10px;
+      background: linear-gradient(180deg, rgba(11, 13, 19, 0.96) 0%, rgba(11, 13, 19, 0.85) 100%);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+      backdrop-filter: blur(12px);
       pointer-events: auto;
     }
 
@@ -226,19 +229,30 @@
       will-change: transform, opacity;
       overflow: hidden;
       z-index: 15;
+      background: radial-gradient(circle at 50% 34%, rgba(138, 63, 252, 0.18), rgba(255, 45, 117, 0.08) 46%, #07090f 85%);
     }
 
-    /* Video Player Area */
+    /* Video Player Area (Isolated 16:9 Stage - never clashes with header or bottom UI) */
     .player-area {
-      position: absolute;
-      inset: 0;
+      position: relative;
       width: 100%;
       height: 100%;
-      background: #000;
       z-index: 10;
       display: flex;
-      justify-content: center;
+      flex-direction: column;
       align-items: center;
+      padding: 112px 14px 0;
+    }
+
+    .video-frame-wrapper {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: #000;
+      border-radius: 16px;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: 0 20px 45px rgba(0, 0, 0, 0.75), 0 0 28px rgba(138, 63, 252, 0.14);
     }
 
     #yt-player-container {
@@ -247,10 +261,25 @@
       pointer-events: none; /* Let events reach gesture surface */
     }
 
+    .video-pause-scrim {
+      position: absolute;
+      inset: 0;
+      background: rgba(8, 10, 16, 0.78);
+      backdrop-filter: blur(8px);
+      z-index: 18;
+      opacity: 0;
+      transition: opacity 0.2s ease;
+      pointer-events: none;
+    }
+
+    .video-frame-wrapper.is-paused .video-pause-scrim {
+      opacity: 1;
+    }
+
     .player-overlay {
       position: absolute;
       inset: 0;
-      background: linear-gradient(0deg, rgba(0,0,0,0.92) 0%, rgba(0,0,0,0.25) 35%, rgba(0,0,0,0) 65%);
+      background: linear-gradient(0deg, rgba(7, 9, 15, 0.96) 0%, rgba(7, 9, 15, 0.3) 34%, rgba(0, 0, 0, 0) 60%);
       z-index: 20;
       pointer-events: none;
     }
@@ -416,22 +445,29 @@
     /* Vertical Action Sidebar */
     .action-sidebar {
       position: absolute;
-      bottom: 30px;
-      right: 16px;
+      bottom: 22px;
+      right: 14px;
       z-index: 30;
       display: flex;
       flex-direction: column;
-      gap: 16px;
+      gap: 10px;
       align-items: center;
       pointer-events: auto;
     }
 
+    .action-item {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+    }
+
     .action-btn {
-      width: 52px;
-      height: 52px;
+      width: 44px;
+      height: 44px;
       border-radius: 50%;
-      background: rgba(18, 22, 34, 0.85);
-      border: 1px solid rgba(255, 255, 255, 0.15);
+      background: rgba(18, 22, 34, 0.88);
+      border: 1px solid rgba(255, 255, 255, 0.16);
       backdrop-filter: blur(12px);
       display: flex;
       flex-direction: column;
@@ -441,6 +477,24 @@
       color: white;
       transition: all 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
       box-shadow: 0 4px 15px rgba(0,0,0,0.5);
+    }
+
+    @media (max-height: 700px) {
+      .player-area {
+        padding-top: 104px;
+      }
+      .action-sidebar {
+        bottom: 16px;
+        gap: 6px;
+      }
+      .action-btn {
+        width: 38px;
+        height: 38px;
+      }
+      .action-btn svg {
+        width: 20px;
+        height: 20px;
+      }
     }
 
     .action-btn:active {
@@ -462,15 +516,14 @@
     }
 
     .action-btn svg {
-      width: 24px;
-      height: 24px;
+      width: 21px;
+      height: 21px;
       fill: currentColor;
     }
 
     .action-label {
-      font-size: 0.68rem;
+      font-size: 0.66rem;
       font-weight: 700;
-      margin-top: 2px;
       color: #cbd5e1;
     }
 
@@ -957,21 +1010,22 @@
     <div id="reel-stage" class="reel-stage">
       <!-- Video Area -->
       <main class="player-area">
-        <div id="yt-player-container"></div>
+        <div id="video-frame-wrapper" class="video-frame-wrapper">
+          <div id="yt-player-container"></div>
+          <div class="video-pause-scrim"></div>
+          <!-- Persistent Paused Play Icon centered inside video frame -->
+          <div id="paused-indicator" class="paused-indicator">
+            <svg viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+          </div>
+          <!-- Center Play/Pause Visual Feedback centered inside video frame -->
+          <div id="play-pause-feedback" class="center-play-feedback">
+            <svg viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+          </div>
+        </div>
         <div class="player-overlay"></div>
         <!-- Gesture surface intercepts touch swipes, touchpad two-finger scrolls and click-drags -->
         <div id="gesture-surface" class="gesture-surface"></div>
       </main>
-
-      <!-- Persistent Paused Play Icon -->
-      <div id="paused-indicator" class="paused-indicator">
-        <svg viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-      </div>
-
-      <!-- Center Play/Pause Visual Feedback -->
-      <div id="play-pause-feedback" class="center-play-feedback">
-        <svg viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-      </div>
 
       <!-- Metadata & Controls Overlay -->
       <section class="content-overlay" id="content-overlay" style="display: none;">
@@ -997,35 +1051,40 @@
 
     <!-- Fixed Vertical Action Sidebar -->
     <aside class="action-sidebar" id="action-sidebar" style="display: none;">
-      <!-- Like -->
-      <button class="action-btn" id="like-btn" onclick="toggleInteraction('like')">
-        <svg viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
-      </button>
-      <span class="action-label">Like</span>
+      <div class="action-item">
+        <button class="action-btn" id="like-btn" onclick="toggleInteraction('like')">
+          <svg viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+        </button>
+        <span class="action-label">Like</span>
+      </div>
 
-      <!-- Save -->
-      <button class="action-btn" id="save-btn" onclick="toggleInteraction('save')">
-        <svg viewBox="0 0 24 24"><path d="M17 3H7c-1.1 0-1.99.9-1.99 2L5 21l7-3 7 3V5c0-1.1-.9-2-2-2z"/></svg>
-      </button>
-      <span class="action-label">Save</span>
+      <div class="action-item">
+        <button class="action-btn" id="save-btn" onclick="toggleInteraction('save')">
+          <svg viewBox="0 0 24 24"><path d="M17 3H7c-1.1 0-1.99.9-1.99 2L5 21l7-3 7 3V5c0-1.1-.9-2-2-2z"/></svg>
+        </button>
+        <span class="action-label">Save</span>
+      </div>
 
-      <!-- Replay -->
-      <button class="action-btn" onclick="replayClip()">
-        <svg viewBox="0 0 24 24"><path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/></svg>
-      </button>
-      <span class="action-label">Replay</span>
+      <div class="action-item">
+        <button class="action-btn" onclick="replayClip()">
+          <svg viewBox="0 0 24 24"><path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/></svg>
+        </button>
+        <span class="action-label">Replay</span>
+      </div>
 
-      <!-- Prev -->
-      <button class="action-btn" id="prev-btn" onclick="prevClip()">
-        <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
-      </button>
-      <span class="action-label">Prev</span>
+      <div class="action-item">
+        <button class="action-btn" id="prev-btn" onclick="prevClip()">
+          <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
+        </button>
+        <span class="action-label">Prev</span>
+      </div>
 
-      <!-- Next / Skip -->
-      <button class="action-btn" id="next-btn" onclick="nextClip()">
-        <svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
-      </button>
-      <span class="action-label">Next</span>
+      <div class="action-item">
+        <button class="action-btn" id="next-btn" onclick="nextClip()">
+          <svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+        </button>
+        <span class="action-label">Next</span>
+      </div>
     </aside>
   </div>
 
@@ -1191,6 +1250,8 @@
           fs: 0,
           modestbranding: 1,
           rel: 0,
+          iv_load_policy: 3,
+          disablekb: 1,
           playsinline: 1,
           enablejsapi: 1
         },
@@ -1203,18 +1264,23 @@
           },
           onStateChange: (event) => {
             const pausedIcon = document.getElementById("paused-indicator");
+            const frameWrap = document.getElementById("video-frame-wrapper");
             if (event.data === YT.PlayerState.PLAYING) {
               consecutiveErrorSkips = 0;
               hasErrorOnCurrent = false;
               clearTimeout(autoplayCheckTimer);
               if (pausedIcon) pausedIcon.style.display = "none";
+              if (frameWrap) frameWrap.classList.remove("is-paused");
               if (ytPlayer.isMuted && ytPlayer.isMuted()) {
                 const unmutePill = document.getElementById("unmute-pill");
                 if (unmutePill) unmutePill.style.display = "inline-block";
               }
               startTrackingProgress();
             } else if (event.data === YT.PlayerState.PAUSED) {
-              if (!hasErrorOnCurrent && pausedIcon) pausedIcon.style.display = "flex";
+              if (!hasErrorOnCurrent) {
+                if (pausedIcon) pausedIcon.style.display = "flex";
+                if (frameWrap) frameWrap.classList.add("is-paused");
+              }
             }
           },
           onError: (event) => {
@@ -1222,7 +1288,9 @@
             hasErrorOnCurrent = true;
             clearTimeout(autoplayCheckTimer);
             const pausedIcon = document.getElementById("paused-indicator");
+            const frameWrap = document.getElementById("video-frame-wrapper");
             if (pausedIcon) pausedIcon.style.display = "none";
+            if (frameWrap) frameWrap.classList.add("is-paused");
 
             const clip = feedClips[currentIndex];
             if (clip && clip.youtube_id) {
@@ -1529,7 +1597,9 @@
       clearTimeout(errorSkipTimer);
       hasErrorOnCurrent = false;
       const pausedIcon = document.getElementById("paused-indicator");
+      const frameWrap = document.getElementById("video-frame-wrapper");
       if (pausedIcon) pausedIcon.style.display = "none";
+      if (frameWrap) frameWrap.classList.remove("is-paused");
 
       const clip = feedClips[currentIndex];
       updateClipUI(clip);
