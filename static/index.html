@@ -72,9 +72,106 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
-      padding: 16px 20px;
-      background: linear-gradient(180deg, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0) 100%);
+      padding: 14px 16px 8px;
+      background: linear-gradient(180deg, rgba(0,0,0,0.9) 0%, rgba(0,0,0,0) 100%);
       pointer-events: auto;
+    }
+
+    /* Genre Filter & Search Bar */
+    .filter-bar {
+      position: absolute;
+      top: 56px;
+      left: 0;
+      right: 0;
+      z-index: 38;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 4px 16px 8px;
+      pointer-events: auto;
+    }
+
+    .genre-scroll {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      flex: 1;
+      padding-right: 4px;
+    }
+
+    .genre-scroll::-webkit-scrollbar {
+      display: none;
+    }
+
+    .genre-chip {
+      flex-shrink: 0;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: #cbd5e1;
+      font-size: 0.74rem;
+      font-weight: 600;
+      padding: 5px 11px;
+      border-radius: 999px;
+      cursor: pointer;
+      backdrop-filter: blur(8px);
+      transition: all 0.2s;
+      text-transform: capitalize;
+    }
+
+    .genre-chip:hover {
+      background: rgba(255, 255, 255, 0.16);
+      color: #fff;
+    }
+
+    .genre-chip.active {
+      background: linear-gradient(135deg, var(--accent-pink), var(--accent-violet));
+      border-color: transparent;
+      color: #fff;
+      box-shadow: 0 2px 10px rgba(255, 45, 117, 0.35);
+    }
+
+    .search-box {
+      display: flex;
+      align-items: center;
+      background: rgba(18, 22, 34, 0.85);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      border-radius: 999px;
+      padding: 4px 10px;
+      backdrop-filter: blur(8px);
+      width: 112px;
+      transition: width 0.2s ease, border-color 0.2s;
+    }
+
+    .search-box:focus-within {
+      width: 156px;
+      border-color: var(--accent-cyan);
+    }
+
+    .search-input {
+      background: transparent;
+      border: none;
+      outline: none;
+      color: #fff;
+      font-size: 0.74rem;
+      font-family: inherit;
+      width: 100%;
+    }
+
+    .search-input::placeholder {
+      color: #94a3b8;
+    }
+
+    .search-clear {
+      background: none;
+      border: none;
+      color: #94a3b8;
+      cursor: pointer;
+      font-size: 0.85rem;
+      line-height: 1;
+      display: none;
+      padding-left: 4px;
     }
 
     .brand {
@@ -451,7 +548,7 @@
     /* Swipe / Touchpad Scroll Hint Badge */
     .scroll-hint-pill {
       position: absolute;
-      top: 72px;
+      top: 106px;
       left: 50%;
       transform: translateX(-50%);
       z-index: 35;
@@ -468,6 +565,92 @@
       gap: 6px;
       pointer-events: none;
       animation: hintFade 4.5s ease forwards;
+    }
+
+    /* Library & Admin List Styles */
+    .modal-card.wide {
+      max-width: 460px;
+      max-height: 84vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .scroll-list {
+      overflow-y: auto;
+      max-height: 52vh;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding-right: 4px;
+    }
+
+    .list-item-card {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--surface-border);
+      border-radius: 12px;
+      padding: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .list-item-meta {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .list-item-title {
+      font-size: 0.92rem;
+      font-weight: 700;
+      color: #fff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .list-item-sub {
+      font-size: 0.76rem;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    .list-item-actions {
+      display: flex;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .btn-mini {
+      background: var(--surface);
+      border: 1px solid var(--surface-border);
+      color: #fff;
+      font-size: 0.72rem;
+      font-weight: 700;
+      padding: 5px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+
+    .btn-mini:hover {
+      background: rgba(255, 255, 255, 0.16);
+    }
+
+    .btn-mini.danger {
+      color: #ff6b6b;
+      border-color: rgba(255, 77, 79, 0.35);
+    }
+
+    .btn-mini.primary {
+      background: linear-gradient(135deg, var(--accent-pink), var(--accent-violet));
+      border: none;
+    }
+
+    .inline-edit-form {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      width: 100%;
     }
 
     @keyframes hintFade {
@@ -664,10 +847,22 @@
         DemoShorts
       </div>
       <div class="user-pill">
-        <button id="admin-ingest-btn" class="btn-pill btn-admin" style="display: none;" onclick="openModal('admin-modal')">Ingest</button>
+        <button id="library-btn" class="btn-pill" style="display: none;" onclick="openLibraryModal()">Library</button>
+        <button id="admin-ingest-btn" class="btn-pill btn-admin" style="display: none;" onclick="openAdminModal()">Manage</button>
         <button id="auth-btn" class="btn-pill" onclick="handleAuthButtonClick()">Login</button>
       </div>
     </header>
+
+    <!-- Genre Filter & Search Bar -->
+    <div id="filter-bar" class="filter-bar">
+      <div id="genre-chips" class="genre-scroll">
+        <button class="genre-chip active" onclick="selectGenre('')">All</button>
+      </div>
+      <div class="search-box">
+        <input id="search-input" class="search-input" type="text" placeholder="Search..." oninput="handleSearchInput(this.value)">
+        <button id="search-clear-btn" class="search-clear" type="button" onclick="clearSearch()">&times;</button>
+      </div>
+    </div>
 
     <!-- Scroll & Swipe Guidance Badge -->
     <div id="scroll-hint" class="scroll-hint-pill">
@@ -684,9 +879,13 @@
     </div>
 
     <div id="empty-state" class="center-message" style="display: none;">
-      <h3 style="font-size: 1.3rem; margin-bottom: 8px;">No clips available</h3>
-      <p style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 20px;">Your personalized feed is caught up or no songs are ingested yet.</p>
-      <button class="btn-pill btn-admin" onclick="loadFeed()">Refresh Feed</button>
+      <h3 id="empty-title" style="font-size: 1.3rem; margin-bottom: 8px;">No clips available</h3>
+      <p id="empty-desc" style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 20px;">Your personalized feed is caught up or no songs match your filters.</p>
+      <div style="display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;">
+        <button id="watch-again-btn" class="btn-pill btn-admin" style="display: none;" onclick="watchAllClips()">Watch Again (All Clips)</button>
+        <button id="clear-filters-btn" class="btn-pill" style="display: none;" onclick="resetAllFilters()">Clear Filters</button>
+        <button class="btn-pill" onclick="loadFeed()">Refresh Feed</button>
+      </div>
     </div>
 
     <!-- Reel Stage: Smooth sliding container for Instagram Reels gestures -->
@@ -788,34 +987,66 @@
     </div>
   </div>
 
-  <!-- Admin Ingest Modal -->
-  <div id="admin-modal" class="modal-backdrop">
-    <div class="modal-card">
+  <!-- My Library Modal (Saved & Liked Clips) -->
+  <div id="library-modal" class="modal-backdrop">
+    <div class="modal-card wide">
       <div class="modal-header">
-        <h3 class="modal-title">Ingest Song to Clips</h3>
+        <h3 class="modal-title">My Library</h3>
+        <button class="close-btn" onclick="closeModal('library-modal')">&times;</button>
+      </div>
+
+      <div class="tab-bar">
+        <button id="lib-tab-save" class="tab-btn active" onclick="switchLibraryTab('save')">Saved</button>
+        <button id="lib-tab-like" class="tab-btn" onclick="switchLibraryTab('like')">Liked</button>
+      </div>
+
+      <div id="library-list" class="scroll-list">
+        <p style="color: var(--text-muted); font-size: 0.85rem; text-align: center; padding: 20px;">Loading...</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Admin Manage Modal (Ingest + Song Catalog) -->
+  <div id="admin-modal" class="modal-backdrop">
+    <div class="modal-card wide">
+      <div class="modal-header">
+        <h3 class="modal-title">Admin Studio</h3>
         <button class="close-btn" onclick="closeModal('admin-modal')">&times;</button>
       </div>
 
-      <form id="ingest-form" onsubmit="handleIngestSubmit(event)">
-        <div class="form-group">
-          <label class="form-label">YouTube URL or Video ID</label>
-          <input type="text" id="ingest-url" class="form-input" required placeholder="https://www.youtube.com/watch?v=...">
+      <div class="tab-bar">
+        <button id="admin-tab-ingest" class="tab-btn active" onclick="switchAdminTab('ingest')">Ingest Song</button>
+        <button id="admin-tab-songs" class="tab-btn" onclick="switchAdminTab('songs')">Manage Songs</button>
+      </div>
+
+      <div id="admin-panel-ingest">
+        <form id="ingest-form" onsubmit="handleIngestSubmit(event)">
+          <div class="form-group">
+            <label class="form-label">YouTube URL or Video ID</label>
+            <input type="text" id="ingest-url" class="form-input" required placeholder="https://www.youtube.com/watch?v=...">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Genre (Optional)</label>
+            <input type="text" id="ingest-genre" class="form-input" placeholder="Pop, Rock, Bollywood, etc.">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Custom Title (Optional)</label>
+            <input type="text" id="ingest-title" class="form-input" placeholder="Leave blank to auto-fetch">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Custom Artist (Optional)</label>
+            <input type="text" id="ingest-artist" class="form-input" placeholder="Leave blank to auto-fetch">
+          </div>
+          <div id="ingest-status" class="error-msg" style="color: #38ef7d;"></div>
+          <button type="submit" id="ingest-submit-btn" class="submit-btn">Start Ingestion</button>
+        </form>
+      </div>
+
+      <div id="admin-panel-songs" style="display: none;">
+        <div id="admin-songs-list" class="scroll-list">
+          <p style="color: var(--text-muted); font-size: 0.85rem; text-align: center; padding: 20px;">Loading catalog...</p>
         </div>
-        <div class="form-group">
-          <label class="form-label">Genre (Optional)</label>
-          <input type="text" id="ingest-genre" class="form-input" placeholder="Pop, Rock, Bollywood, etc.">
-        </div>
-        <div class="form-group">
-          <label class="form-label">Custom Title (Optional)</label>
-          <input type="text" id="ingest-title" class="form-input" placeholder="Leave blank to auto-fetch">
-        </div>
-        <div class="form-group">
-          <label class="form-label">Custom Artist (Optional)</label>
-          <input type="text" id="ingest-artist" class="form-input" placeholder="Leave blank to auto-fetch">
-        </div>
-        <div id="ingest-status" class="error-msg" style="color: #38ef7d;"></div>
-        <button type="submit" id="ingest-submit-btn" class="submit-btn">Start Ingestion</button>
-      </form>
+      </div>
     </div>
   </div>
 
@@ -833,10 +1064,26 @@
     let hasCompletedCurrent = false;
     let isReelTransitioning = false;
     let isScrubbing = false;
+    let activeGenre = "";
+    let searchQuery = "";
+    let includeSeenMode = false;
+    let searchDebounceTimer = null;
+    let currentLibraryTab = "save";
+    let currentLibraryItems = [];
+    let adminSongsCache = [];
 
     // DOM Elements
     const reelStage = document.getElementById("reel-stage");
     const gestureSurface = document.getElementById("gesture-surface");
+
+    function escapeHtml(value) {
+      return String(value ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
 
     // Load initial user state
     window.addEventListener("DOMContentLoaded", async () => {
@@ -844,6 +1091,7 @@
         await fetchProfile();
       }
       updateAuthUI();
+      loadGenres();
       loadFeed();
       setupGestureHandlers();
       setupScrubber();
@@ -936,9 +1184,88 @@
       }, 450);
     }
 
+    // Genre & Search Filters
+    async function loadGenres() {
+      try {
+        const res = await fetch("/genres");
+        if (!res.ok) return;
+        const data = await res.json();
+        const genres = data.genres || [];
+        const container = document.getElementById("genre-chips");
+        if (!container) return;
+
+        let html = `<button class="genre-chip ${activeGenre === "" ? "active" : ""}" onclick="selectGenre('')">All</button>`;
+        for (const g of genres) {
+          const isActive = activeGenre.toLowerCase() === g.toLowerCase();
+          html += `<button class="genre-chip ${isActive ? "active" : ""}" onclick="selectGenre('${escapeHtml(g)}')">${escapeHtml(g)}</button>`;
+        }
+        container.innerHTML = html;
+      } catch (err) {
+        console.warn("Could not load genres:", err);
+      }
+    }
+
+    function selectGenre(genre) {
+      activeGenre = genre || "";
+      includeSeenMode = false;
+      loadGenres();
+      loadFeed();
+    }
+
+    function handleSearchInput(val) {
+      const clearBtn = document.getElementById("search-clear-btn");
+      if (clearBtn) clearBtn.style.display = val.trim() ? "inline-block" : "none";
+      clearTimeout(searchDebounceTimer);
+      searchDebounceTimer = setTimeout(() => {
+        searchQuery = val.trim();
+        includeSeenMode = false;
+        loadFeed();
+      }, 300);
+    }
+
+    function clearSearch() {
+      const input = document.getElementById("search-input");
+      const clearBtn = document.getElementById("search-clear-btn");
+      if (input) input.value = "";
+      if (clearBtn) clearBtn.style.display = "none";
+      searchQuery = "";
+      loadFeed();
+    }
+
+    function resetAllFilters() {
+      activeGenre = "";
+      searchQuery = "";
+      includeSeenMode = false;
+      const input = document.getElementById("search-input");
+      const clearBtn = document.getElementById("search-clear-btn");
+      if (input) input.value = "";
+      if (clearBtn) clearBtn.style.display = "none";
+      loadGenres();
+      loadFeed();
+    }
+
+    function watchAllClips() {
+      includeSeenMode = true;
+      loadFeed();
+    }
+
+    function updateEmptyStateUI() {
+      const watchAgainBtn = document.getElementById("watch-again-btn");
+      const clearFiltersBtn = document.getElementById("clear-filters-btn");
+      if (watchAgainBtn) {
+        watchAgainBtn.style.display = (token && !includeSeenMode) ? "inline-block" : "none";
+      }
+      if (clearFiltersBtn) {
+        clearFiltersBtn.style.display = (activeGenre || searchQuery) ? "inline-block" : "none";
+      }
+    }
+
     // Feed Loading
     async function loadFeed(cursor = null) {
       if (!cursor) {
+        feedClips = [];
+        currentIndex = 0;
+        nextCursor = null;
         document.getElementById("loader-state").style.display = "flex";
         document.getElementById("empty-state").style.display = "none";
       }
@@ -947,7 +1274,13 @@
       if (token) headers["Authorization"] = `Bearer ${token}`;
 
       const endpoint = token ? "/feed/personalized" : "/feed";
-      const url = cursor ? `${endpoint}?limit=5&cursor=${cursor}` : `${endpoint}?limit=5`;
+      const params = new URLSearchParams({ limit: "5" });
+      if (cursor) params.set("cursor", cursor);
+      if (activeGenre) params.set("genre", activeGenre);
+      if (searchQuery) params.set("q", searchQuery);
+      if (token && includeSeenMode) params.set("include_seen", "true");
+
+      const url = `${endpoint}?${params.toString()}`;
 
       try {
         const res = await fetch(url, { headers });
@@ -963,6 +1296,7 @@
         if (items && items.length > 0) {
           feedClips = cursor ? [...feedClips, ...items] : items;
           document.getElementById("loader-state").style.display = "none";
+          document.getElementById("empty-state").style.display = "none";
           document.getElementById("content-overlay").style.display = "block";
           document.getElementById("action-sidebar").style.display = "flex";
           if (!cursor) {
@@ -973,6 +1307,7 @@
         } else {
           document.getElementById("loader-state").style.display = "none";
           if (feedClips.length === 0) {
+            updateEmptyStateUI();
             document.getElementById("empty-state").style.display = "flex";
             document.getElementById("content-overlay").style.display = "none";
             document.getElementById("action-sidebar").style.display = "none";
@@ -982,6 +1317,7 @@
         console.error("Feed error:", err);
         document.getElementById("loader-state").style.display = "none";
         if (feedClips.length === 0) {
+          updateEmptyStateUI();
           document.getElementById("empty-state").style.display = "flex";
         }
       }
@@ -993,8 +1329,8 @@
       document.getElementById("clip-artist").textContent = clip.artist || "Unknown Artist";
       document.getElementById("clip-genre").textContent = clip.genre || "Music";
 
-      const sourceText = clip.source ? `Source: ${clip.source}` : "Candidate Clip";
-      document.getElementById("clip-source").textContent = sourceText;
+      const metaLabel = feedClips.length > 0 ? `Clip ${currentIndex + 1} of ${feedClips.length}` : "Discovery Clip";
+      document.getElementById("clip-source").textContent = metaLabel;
 
       const dur = Math.max(1, (clip.end_time || 30) - (clip.start_time || 0));
       const durMin = Math.floor(dur / 60);
@@ -1017,8 +1353,8 @@
         }
       }
 
-      document.getElementById("like-btn").classList.remove("active-like");
-      document.getElementById("save-btn").classList.remove("active-save");
+      document.getElementById("like-btn").classList.toggle("active-like", Boolean(clip.liked));
+      document.getElementById("save-btn").classList.toggle("active-save", Boolean(clip.saved));
     }
 
     // Playback Controller
@@ -1101,16 +1437,36 @@
       }
     }
 
-    function toggleInteraction(action) {
+    async function toggleInteraction(action) {
       if (!token) {
         openModal("auth-modal");
         return;
       }
+      if (currentIndex >= feedClips.length) return;
+
+      const clip = feedClips[currentIndex];
+      const field = action === "like" ? "liked" : "saved";
       const btn = action === "like" ? document.getElementById("like-btn") : document.getElementById("save-btn");
       const activeClass = action === "like" ? "active-like" : "active-save";
 
-      btn.classList.toggle(activeClass);
-      submitInteraction(action);
+      const isCurrentlyActive = Boolean(clip[field]);
+      const nextState = !isCurrentlyActive;
+
+      clip[field] = nextState;
+      btn.classList.toggle(activeClass, nextState);
+
+      try {
+        if (nextState) {
+          await submitInteraction(action);
+        } else {
+          await fetch(`/interactions?clip_id=${encodeURIComponent(clip.clip_id)}&action=${encodeURIComponent(action)}`, {
+            method: "DELETE",
+            headers: { "Authorization": `Bearer ${token}` }
+          });
+        }
+      } catch (err) {
+        console.error("Toggle interaction failed:", err);
+      }
     }
 
     function replayClip() {
@@ -1150,7 +1506,10 @@
         }
 
         isReelTransitioning = true;
-        submitInteraction("skip");
+        const outgoingClip = feedClips[currentIndex];
+        if (outgoingClip && !outgoingClip.liked && !outgoingClip.saved && !hasCompletedCurrent) {
+          submitInteraction("skip");
+        }
 
         // Slide current reel UP out of view
         reelStage.style.transition = "transform 0.22s cubic-bezier(0.2, 0.9, 0.3, 1), opacity 0.22s ease";
@@ -1176,6 +1535,7 @@
             reelStage.style.transform = "translateY(0)";
             reelStage.style.opacity = "1";
           } else {
+            updateEmptyStateUI();
             document.getElementById("empty-state").style.display = "flex";
           }
 
@@ -1375,7 +1735,14 @@
 
       // 2. Touchpad Two-finger Scroll (Wheel Event)
       gestureSurface.addEventListener("wheel", handleWheelScroll, { passive: false });
+      const filterBar = document.getElementById("filter-bar");
+      if (filterBar) {
+        filterBar.addEventListener("wheel", (e) => {
+          e.stopPropagation();
+        }, { passive: true });
+      }
       window.addEventListener("wheel", (e) => {
+        if (filterBar && filterBar.contains(e.target)) return;
         // If cursor is outside the gesture surface (e.g. over sidebar, topbar or padding)
         if (e.target !== gestureSurface && !gestureSurface.contains(e.target)) {
           handleWheelScroll(e);
@@ -1519,14 +1886,17 @@
     function updateAuthUI() {
       const authBtn = document.getElementById("auth-btn");
       const adminBtn = document.getElementById("admin-ingest-btn");
+      const libBtn = document.getElementById("library-btn");
 
       if (currentUser) {
         authBtn.textContent = currentUser.username;
-        authBtn.onclick = logout;
+        authBtn.onclick = handleAuthButtonClick;
+        if (libBtn) libBtn.style.display = "inline-block";
         adminBtn.style.display = currentUser.is_admin ? "inline-block" : "none";
       } else {
         authBtn.textContent = "Log In";
         authBtn.onclick = () => openModal("auth-modal");
+        if (libBtn) libBtn.style.display = "none";
         adminBtn.style.display = "none";
       }
     }
@@ -1544,6 +1914,7 @@
     function logout() {
       token = null;
       currentUser = null;
+      includeSeenMode = false;
       localStorage.removeItem("demoshorts_token");
       updateAuthUI();
       loadFeed();
@@ -1605,7 +1976,212 @@
       }
     }
 
-    // Admin Ingest Submit
+    // =========================================================================
+    // My Library Modal (Saved & Liked Clips)
+    // =========================================================================
+
+    function openLibraryModal() {
+      if (!token) {
+        openModal("auth-modal");
+        return;
+      }
+      openModal("library-modal");
+      switchLibraryTab(currentLibraryTab);
+    }
+
+    function switchLibraryTab(action) {
+      currentLibraryTab = action;
+      document.getElementById("lib-tab-save").classList.toggle("active", action === "save");
+      document.getElementById("lib-tab-like").classList.toggle("active", action === "like");
+      loadLibrary(action);
+    }
+
+    async function loadLibrary(action) {
+      const container = document.getElementById("library-list");
+      container.innerHTML = `<p style="color: var(--text-muted); font-size: 0.85rem; text-align: center; padding: 20px;">Loading...</p>`;
+
+      try {
+        const res = await fetch(`/me/library?action=${encodeURIComponent(action)}`, {
+          headers: { "Authorization": `Bearer ${token}` }
+        });
+        if (!res.ok) throw new Error("Failed to load library");
+        const data = await res.json();
+        currentLibraryItems = data.items || [];
+
+        if (currentLibraryItems.length === 0) {
+          const emptyMsg = action === "save" ? "No saved clips yet. Tap Bookmark on any song!" : "No liked clips yet. Double-tap or hit Like on any song!";
+          container.innerHTML = `<p style="color: var(--text-muted); font-size: 0.85rem; text-align: center; padding: 24px;">${emptyMsg}</p>`;
+          return;
+        }
+
+        container.innerHTML = currentLibraryItems.map((clip, idx) => {
+          const startStr = `${Math.floor(clip.start_time / 60)}:${String(Math.floor(clip.start_time % 60)).padStart(2, '0')}`;
+          const endStr = `${Math.floor(clip.end_time / 60)}:${String(Math.floor(clip.end_time % 60)).padStart(2, '0')}`;
+          return `
+            <div class="list-item-card">
+              <div class="list-item-meta">
+                <div class="list-item-title">${escapeHtml(clip.title)}</div>
+                <div class="list-item-sub">${escapeHtml(clip.artist)} &middot; ${escapeHtml(clip.genre || "Music")} &middot; ${startStr}-${endStr}</div>
+              </div>
+              <div class="list-item-actions">
+                <button class="btn-mini primary" onclick="playFromLibrary(${idx})">Play</button>
+                <button class="btn-mini danger" onclick="removeFromLibrary(${clip.clip_id}, '${action}')">Remove</button>
+              </div>
+            </div>
+          `;
+        }).join("");
+      } catch (err) {
+        container.innerHTML = `<p style="color: #ff6b6b; font-size: 0.85rem; text-align: center; padding: 20px;">${escapeHtml(err.message)}</p>`;
+      }
+    }
+
+    function playFromLibrary(index) {
+      if (!currentLibraryItems.length || index < 0 || index >= currentLibraryItems.length) return;
+      feedClips = currentLibraryItems.map(item => ({ ...item }));
+      currentIndex = index;
+      nextCursor = null;
+      document.getElementById("empty-state").style.display = "none";
+      document.getElementById("content-overlay").style.display = "block";
+      document.getElementById("action-sidebar").style.display = "flex";
+      closeModal("library-modal");
+      playCurrentClip();
+    }
+
+    async function removeFromLibrary(clipId, action) {
+      try {
+        await fetch(`/interactions?clip_id=${encodeURIComponent(clipId)}&action=${encodeURIComponent(action)}`, {
+          method: "DELETE",
+          headers: { "Authorization": `Bearer ${token}` }
+        });
+        const activeClip = feedClips.find(c => c.clip_id === clipId);
+        if (activeClip) {
+          activeClip[action === "like" ? "liked" : "saved"] = false;
+          if (feedClips[currentIndex] && feedClips[currentIndex].clip_id === clipId) {
+            updateClipUI(activeClip);
+          }
+        }
+        loadLibrary(action);
+      } catch (err) {
+        console.error("Remove from library failed:", err);
+      }
+    }
+
+    // =========================================================================
+    // Admin Studio (Async Ingestion + Catalog Editor)
+    // =========================================================================
+
+    function openAdminModal() {
+      openModal("admin-modal");
+      switchAdminTab("ingest");
+    }
+
+    function switchAdminTab(tab) {
+      document.getElementById("admin-tab-ingest").classList.toggle("active", tab === "ingest");
+      document.getElementById("admin-tab-songs").classList.toggle("active", tab === "songs");
+      document.getElementById("admin-panel-ingest").style.display = tab === "ingest" ? "block" : "none";
+      document.getElementById("admin-panel-songs").style.display = tab === "songs" ? "block" : "none";
+      if (tab === "songs") {
+        loadAdminSongs();
+      }
+    }
+
+    async function loadAdminSongs() {
+      const container = document.getElementById("admin-songs-list");
+      container.innerHTML = `<p style="color: var(--text-muted); font-size: 0.85rem; text-align: center; padding: 20px;">Loading catalog...</p>`;
+
+      try {
+        const res = await fetch("/api/songs");
+        if (!res.ok) throw new Error("Failed to load songs");
+        adminSongsCache = await res.json();
+
+        if (adminSongsCache.length === 0) {
+          container.innerHTML = `<p style="color: var(--text-muted); font-size: 0.85rem; text-align: center; padding: 24px;">No songs ingested yet.</p>`;
+          return;
+        }
+
+        container.innerHTML = adminSongsCache.map(song => `
+          <div class="list-item-card" id="admin-song-row-${song.id}">
+            <div class="list-item-meta">
+              <div class="list-item-title">${escapeHtml(song.title)}</div>
+              <div class="list-item-sub">${escapeHtml(song.artist)} &middot; ${escapeHtml(song.genre || "No genre")} &middot; ${song.clips_count ?? 0} clips</div>
+            </div>
+            <div class="list-item-actions">
+              <button class="btn-mini" onclick="startEditSong(${song.id})">Edit</button>
+              <button class="btn-mini danger" onclick="deleteAdminSong(${song.id}, '${escapeHtml(song.title)}')">Delete</button>
+            </div>
+          </div>
+        `).join("");
+      } catch (err) {
+        container.innerHTML = `<p style="color: #ff6b6b; font-size: 0.85rem; text-align: center; padding: 20px;">${escapeHtml(err.message)}</p>`;
+      }
+    }
+
+    function startEditSong(songId) {
+      const song = adminSongsCache.find(s => s.id === songId);
+      const row = document.getElementById(`admin-song-row-${songId}`);
+      if (!song || !row) return;
+
+      row.innerHTML = `
+        <form class="inline-edit-form" onsubmit="saveAdminSongEdit(event, ${song.id})">
+          <input class="form-input" id="edit-title-${song.id}" value="${escapeHtml(song.title)}" placeholder="Title" required style="padding: 7px 10px; font-size: 0.85rem;">
+          <input class="form-input" id="edit-artist-${song.id}" value="${escapeHtml(song.artist)}" placeholder="Artist" required style="padding: 7px 10px; font-size: 0.85rem;">
+          <input class="form-input" id="edit-genre-${song.id}" value="${escapeHtml(song.genre || "")}" placeholder="Genre (optional)" style="padding: 7px 10px; font-size: 0.85rem;">
+          <div style="display: flex; gap: 8px; justify-content: flex-end;">
+            <button type="button" class="btn-mini" onclick="loadAdminSongs()">Cancel</button>
+            <button type="submit" class="btn-mini primary">Save</button>
+          </div>
+        </form>
+      `;
+    }
+
+    async function saveAdminSongEdit(e, songId) {
+      e.preventDefault();
+      const payload = {
+        title: document.getElementById(`edit-title-${songId}`).value.trim(),
+        artist: document.getElementById(`edit-artist-${songId}`).value.trim(),
+        genre: document.getElementById(`edit-genre-${songId}`).value.trim(),
+      };
+      try {
+        const res = await fetch(`/songs/${songId}`, {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${token}`
+          },
+          body: JSON.stringify(payload)
+        });
+        if (!res.ok) {
+          const err = await res.json();
+          throw new Error(err.detail || "Update failed");
+        }
+        await loadAdminSongs();
+        loadGenres();
+        loadFeed();
+      } catch (err) {
+        alert(err.message);
+      }
+    }
+
+    async function deleteAdminSong(songId, title) {
+      if (!confirm(`Delete '${title}' and all of its clips?`)) return;
+      try {
+        const res = await fetch(`/songs/${songId}`, {
+          method: "DELETE",
+          headers: { "Authorization": `Bearer ${token}` }
+        });
+        if (!res.ok) {
+          const err = await res.json();
+          throw new Error(err.detail || "Delete failed");
+        }
+        await loadAdminSongs();
+        loadGenres();
+        loadFeed();
+      } catch (err) {
+        alert(err.message);
+      }
+    }
+
+    // Admin Async Ingest Submit with Polling
     async function handleIngestSubmit(e) {
       e.preventDefault();
       const statusBox = document.getElementById("ingest-status");
@@ -1613,7 +2189,7 @@
 
       statusBox.style.display = "block";
       statusBox.style.color = "#00f0ff";
-      statusBox.textContent = "Analyzing audio and generating candidate clips...";
+      statusBox.textContent = "Queueing ingestion job...";
       submitBtn.disabled = true;
 
       const payload = {
@@ -1625,7 +2201,7 @@
       };
 
       try {
-        const res = await fetch("/songs/ingest", {
+        const startRes = await fetch("/songs/ingest/async", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -1634,15 +2210,36 @@
           body: JSON.stringify(payload)
         });
 
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || "Ingestion failed");
+        const startData = await startRes.json();
+        if (!startRes.ok) throw new Error(startData.detail || "Failed to start ingestion");
 
-        statusBox.style.color = "#38ef7d";
-        statusBox.textContent = `Success! Saved ${data.saved_clips_count} clip(s) for '${data.title}'.`;
-        setTimeout(() => {
-          closeModal("admin-modal");
-          loadFeed();
-        }, 1500);
+        const jobId = startData.job_id;
+        statusBox.textContent = "Analyzing audio, lyrics, and selecting best clips...";
+
+        let done = false;
+        while (!done) {
+          await new Promise(r => setTimeout(r, 1500));
+          const pollRes = await fetch(`/songs/ingest/jobs/${encodeURIComponent(jobId)}`, {
+            headers: { "Authorization": `Bearer ${token}` }
+          });
+          if (!pollRes.ok) throw new Error("Lost connection while checking ingestion status");
+          const job = await pollRes.json();
+
+          if (job.status === "completed") {
+            done = true;
+            const summary = job.result;
+            statusBox.style.color = "#38ef7d";
+            statusBox.textContent = `Success! Saved ${summary.saved_clips_count} clip(s) for '${summary.title}'.`;
+            document.getElementById("ingest-form").reset();
+            loadGenres();
+            setTimeout(() => {
+              closeModal("admin-modal");
+              loadFeed();
+            }, 1400);
+          } else if (job.status === "failed") {
+            throw new Error(job.error || "Ingestion failed");
+          }
+        }
       } catch (err) {
         statusBox.style.color = "#ff4d4f";
         statusBox.textContent = err.message;

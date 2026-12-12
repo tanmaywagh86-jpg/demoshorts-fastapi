@@ -65,6 +65,8 @@ def ingest_song(
 
     manage_db = db is None
     session: Session = SessionLocal() if manage_db else db
+    auto_audio_file = downloaded_audio_path(video_id)
+    audio_existed_before = audio_path is not None or auto_audio_file.exists()
 
     try:
         # Phase 0: Idempotency & Token Savings Check
@@ -271,6 +273,12 @@ def ingest_song(
         session.rollback()
         raise e
     finally:
+        if not audio_existed_before:
+            for temp_path in (auto_audio_file, auto_audio_file.with_suffix(".wav")):
+                try:
+                    temp_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
         if manage_db:
             session.close()
 

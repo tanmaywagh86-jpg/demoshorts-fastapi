@@ -1,9 +1,14 @@
+import os
+import threading
+import uuid
 from pathlib import Path
+from typing import Literal
 
-from fastapi import FastAPI, Depends, HTTPException, Query
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
-from sqlalchemy import case, func, literal, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy import case, func, literal, or_, select, text
+from sqlalchemy.orm import Session, sessionmaker
 
 import auth
 import models
@@ -14,11 +19,114 @@ from database import engine, SessionLocal, get_db
 # Create database tables
 models.Base.metadata.create_all(bind=engine)
 
-app = FastAPI()
+app = FastAPI(title="DemoShorts API")
+
+cors_origins_env = os.getenv("CORS_ORIGINS", "*")
+cors_origins = [o.strip() for o in cors_origins_env.split(",") if o.strip()] or ["*"]
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=cors_origins,
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 POSITIVE_ACTIONS = ("like", "save", "replay", "complete")
+
+_ingest_jobs: dict[str, dict] = {}
+_ingest_jobs_lock = threading.Lock()
+
+
+def _run_ingest_job(job_id: str, req: schemas.SongIngestRequest, bind) -> None:
+    """Executes song ingestion in a background thread and updates job status."""
+    from ingestion.ingest_song import ingest_song
+
+    with _ingest_jobs_lock:
+        _ingest_jobs[job_id]["status"] = "running"
+
+    JobSession = sessionmaker(autocommit=False, autoflush=False, bind=bind)
+    db = JobSession()
+    try:
+        result = ingest_song(
+            youtube_url_or_id=req.url,
+            title=req.title,
+            artist=req.artist,
+            genre=req.genre,
+            use_whisper=req.use_whisper,
+            db=db,
+        )
+        with _ingest_jobs_lock:
+            _ingest_jobs[job_id]["status"] = "completed"
+            _ingest_jobs[job_id]["result"] = result
+    except Exception as exc:
+        with _ingest_jobs_lock:
+            _ingest_jobs[job_id]["status"] = "failed"
+            _ingest_jobs[job_id]["error"] = str(exc)
+    finally:
+        db.close()
+
+
+def _serialize_clip_item(
+    clip: models.Clip,
+    song: models.Song,
+    liked: bool = False,
+    saved: bool = False,
+) -> dict:
+    """Builds a consistent feed/library clip payload."""
+    return {
+        "clip_id": clip.id,
+        "song_id": clip.song_id,
+        "title": song.title,
+        "artist": song.artist,
+        "youtube_id": song.youtube_id,
+        "start_time": clip.start_time,
+        "end_time": clip.end_time,
+        "genre": song.genre,
+        "liked": liked,
+        "saved": saved,
+    }
+
+
+def _get_user_like_save_map(
+    db: Session,
+    user_id: int,
+    clip_ids: list[int],
+) -> dict[int, dict[str, bool]]:
+    """Returns per-clip liked/saved flags for the given user."""
+    if not clip_ids:
+        return {}
+    rows = (
+        db.query(models.Interaction.clip_id, models.Interaction.action)
+        .filter(
+            models.Interaction.user_id == user_id,
+            models.Interaction.clip_id.in_(clip_ids),
+            models.Interaction.action.in_(("like", "save")),
+        )
+        .all()
+    )
+    flags: dict[int, dict[str, bool]] = {}
+    for cid, act in rows:
+        entry = flags.setdefault(cid, {"like": False, "save": False})
+        entry[act] = True
+    return flags
+
+
+def _apply_song_filters(query, genre: str | None = None, q: str | None = None):
+    """Applies optional case-insensitive genre and search filters on Song."""
+    if genre is not None and isinstance(genre, str) and genre.strip():
+        query = query.filter(func.lower(models.Song.genre) == genre.strip().lower())
+    if q is not None and isinstance(q, str) and q.strip():
+        pattern = f"%{q.strip().lower()}%"
+        query = query.filter(
+            or_(
+                func.lower(models.Song.title).like(pattern),
+                func.lower(models.Song.artist).like(pattern),
+                func.lower(func.coalesce(models.Song.genre, "")).like(pattern),
+            )
+        )
+    return query
 
 
 # Frontend player endpoint
@@ -30,7 +138,16 @@ def index():
     return HTMLResponse(content="<h1>DemoShorts API is running</h1>")
 
 
-# Test endpoint
+# Test & Health endpoints
+@app.get("/health")
+def health_check(db: Session = Depends(get_db)):
+    try:
+        db.execute(text("SELECT 1"))
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"Database unavailable: {exc}") from exc
+    return {"status": "ok", "database": "connected"}
+
+
 @app.get("/api/test")
 def say_hello():
     return {
@@ -93,9 +210,26 @@ def get_current_user_profile(
 
 
 # GET: Get all songs
-@app.get("/api/songs", response_model=list[schemas.SongCreateResponse])
+@app.get("/api/songs", response_model=list[schemas.SongListResponse])
 def get_songs(db: Session = Depends(get_db)):
-    return db.query(models.Song).order_by(models.Song.id).all()
+    rows = (
+        db.query(models.Song, func.count(models.Clip.id).label("clips_count"))
+        .outerjoin(models.Clip, models.Clip.song_id == models.Song.id)
+        .group_by(models.Song.id)
+        .order_by(models.Song.id)
+        .all()
+    )
+    return [
+        schemas.SongListResponse(
+            id=song.id,
+            youtube_id=song.youtube_id,
+            title=song.title,
+            artist=song.artist,
+            genre=song.genre,
+            clips_count=clips_count,
+        )
+        for song, clips_count in rows
+    ]
 
 
 @app.post("/songs", response_model=schemas.SongCreateResponse)
@@ -117,6 +251,67 @@ def create_song(
     db.commit()
     db.refresh(db_song)
     return db_song
+
+
+@app.patch("/songs/{song_id}", response_model=schemas.SongListResponse)
+def update_song(
+    song_id: int,
+    payload: schemas.SongUpdateRequest,
+    current_admin: models.User = Depends(auth.get_current_admin),
+    db: Session = Depends(get_db),
+):
+    song = db.query(models.Song).filter(models.Song.id == song_id).first()
+    if song is None:
+        raise HTTPException(status_code=404, detail="Song not found")
+
+    if payload.title is not None and payload.title.strip():
+        song.title = payload.title.strip()
+    if payload.artist is not None and payload.artist.strip():
+        song.artist = payload.artist.strip()
+    if payload.genre is not None:
+        cleaned_genre = payload.genre.strip()
+        song.genre = cleaned_genre if cleaned_genre else None
+
+    db.commit()
+    db.refresh(song)
+    clips_count = (
+        db.query(func.count(models.Clip.id))
+        .filter(models.Clip.song_id == song.id)
+        .scalar()
+        or 0
+    )
+    return schemas.SongListResponse(
+        id=song.id,
+        youtube_id=song.youtube_id,
+        title=song.title,
+        artist=song.artist,
+        genre=song.genre,
+        clips_count=clips_count,
+    )
+
+
+@app.delete("/songs/{song_id}", response_model=schemas.SongDeleteResponse)
+def delete_song(
+    song_id: int,
+    current_admin: models.User = Depends(auth.get_current_admin),
+    db: Session = Depends(get_db),
+):
+    song = db.query(models.Song).filter(models.Song.id == song_id).first()
+    if song is None:
+        raise HTTPException(status_code=404, detail="Song not found")
+
+    clip_ids = [
+        cid
+        for (cid,) in db.query(models.Clip.id).filter(models.Clip.song_id == song_id).all()
+    ]
+    if clip_ids:
+        db.query(models.Interaction).filter(
+            models.Interaction.clip_id.in_(clip_ids)
+        ).delete(synchronize_session=False)
+
+    db.delete(song)
+    db.commit()
+    return {"deleted": True, "song_id": song_id}
 
 
 @app.post("/songs/ingest", response_model=schemas.SongIngestResponse)
@@ -141,6 +336,44 @@ def ingest_song_endpoint(
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Ingestion failed: {e}")
+
+
+@app.post(
+    "/songs/ingest/async",
+    response_model=schemas.AsyncIngestJobResponse,
+    status_code=202,
+)
+def ingest_song_async_endpoint(
+    req: schemas.SongIngestRequest,
+    background_tasks: BackgroundTasks,
+    current_admin: models.User = Depends(auth.get_current_admin),
+    db: Session = Depends(get_db),
+):
+    job_id = uuid.uuid4().hex
+    with _ingest_jobs_lock:
+        _ingest_jobs[job_id] = {
+            "job_id": job_id,
+            "status": "queued",
+            "result": None,
+            "error": None,
+        }
+    background_tasks.add_task(_run_ingest_job, job_id, req, db.get_bind())
+    return _ingest_jobs[job_id]
+
+
+@app.get(
+    "/songs/ingest/jobs/{job_id}",
+    response_model=schemas.AsyncIngestJobResponse,
+)
+def get_ingest_job_status(
+    job_id: str,
+    current_admin: models.User = Depends(auth.get_current_admin),
+):
+    with _ingest_jobs_lock:
+        job = _ingest_jobs.get(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Ingest job not found")
+    return job
 
 
 @app.get("/songs/{song_id}/clips")
@@ -175,11 +408,24 @@ def get_song_clips(song_id: int, db: Session = Depends(get_db)):
     ]
 
 
+@app.get("/genres")
+def get_genres(db: Session = Depends(get_db)):
+    rows = (
+        db.query(models.Song.genre)
+        .filter(models.Song.genre.isnot(None), models.Song.genre != "")
+        .distinct()
+        .all()
+    )
+    genres = sorted({g.strip() for (g,) in rows if g and g.strip()}, key=str.lower)
+    return {"genres": genres}
+
+
 @app.get("/feed")
 def get_feed(
     limit: int = Query(default=10, ge=1, le=20),
     cursor: int | None = Query(default=None, ge=1),
     genre: str | None = Query(default=None),
+    q: str | None = Query(default=None),
     db: Session = Depends(get_db),
 ):
     query = (
@@ -188,8 +434,7 @@ def get_feed(
         .order_by(models.Clip.id)
     )
 
-    if genre is not None:
-        query = query.filter(models.Song.genre == genre)
+    query = _apply_song_filters(query, genre=genre, q=q)
 
     if cursor is not None:
         query = query.filter(models.Clip.id > cursor)
@@ -199,16 +444,7 @@ def get_feed(
     feed_items = feed_items[:limit]
 
     items = [
-        {
-            "clip_id": clip.id,
-            "song_id": clip.song_id,
-            "title": song.title,
-            "artist": song.artist,
-            "youtube_id": song.youtube_id,
-            "start_time": clip.start_time,
-            "end_time": clip.end_time,
-            "genre": song.genre,
-        }
+        _serialize_clip_item(clip, song)
         for clip, song in feed_items
     ]
 
@@ -253,10 +489,78 @@ def create_interaction(
     return db_interaction
 
 
+@app.delete("/interactions", response_model=schemas.InteractionDeleteResponse)
+def delete_interaction(
+    clip_id: int = Query(...),
+    action: schemas.InteractionAction = Query(...),
+    current_user: models.User = Depends(auth.get_current_user),
+    db: Session = Depends(get_db),
+):
+    deleted_count = (
+        db.query(models.Interaction)
+        .filter(
+            models.Interaction.user_id == current_user.id,
+            models.Interaction.clip_id == clip_id,
+            models.Interaction.action == action,
+        )
+        .delete(synchronize_session=False)
+    )
+    db.commit()
+    return {
+        "deleted": deleted_count > 0,
+        "clip_id": clip_id,
+        "action": action,
+    }
+
+
+@app.get("/me/library")
+def get_user_library(
+    action: Literal["like", "save"] | None = Query(default=None),
+    current_user: models.User = Depends(auth.get_current_user),
+    db: Session = Depends(get_db),
+):
+    target_actions = (action,) if action is not None else ("like", "save")
+    rows = (
+        db.query(models.Interaction, models.Clip, models.Song)
+        .join(models.Clip, models.Interaction.clip_id == models.Clip.id)
+        .join(models.Song, models.Clip.song_id == models.Song.id)
+        .filter(
+            models.Interaction.user_id == current_user.id,
+            models.Interaction.action.in_(target_actions),
+        )
+        .order_by(models.Interaction.created_at.desc(), models.Interaction.id.desc())
+        .all()
+    )
+
+    clip_ids = list(dict.fromkeys(clip.id for _inter, clip, _song in rows))
+    flags = _get_user_like_save_map(db, current_user.id, clip_ids)
+
+    seen_clips: set[int] = set()
+    items = []
+    for _inter, clip, song in rows:
+        if clip.id in seen_clips:
+            continue
+        seen_clips.add(clip.id)
+        clip_flags = flags.get(clip.id, {})
+        items.append(
+            _serialize_clip_item(
+                clip,
+                song,
+                liked=clip_flags.get("like", False),
+                saved=clip_flags.get("save", False),
+            )
+        )
+
+    return {"items": items}
+
+
 @app.get("/feed/personalized")
 def get_personalized_feed(
     limit: int = Query(default=10, ge=1, le=20),
     cursor: str | None = Query(default=None),
+    genre: str | None = None,
+    q: str | None = None,
+    include_seen: bool = False,
     current_user: models.User = Depends(auth.get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -334,11 +638,6 @@ def get_personalized_feed(
         .subquery()
     )
 
-    interacted_clip_ids = (
-        db.query(models.Interaction.clip_id)
-        .filter(models.Interaction.user_id == user_id)
-    )
-
     query = (
         db.query(
             models.Clip,
@@ -354,17 +653,26 @@ def get_personalized_feed(
             collaborative_scores,
             models.Clip.id == collaborative_scores.c.clip_id,
         )
+    )
+
+    if not include_seen:
+        interacted_clip_ids = (
+            db.query(models.Interaction.clip_id)
+            .filter(models.Interaction.user_id == user_id)
+        )
         # Every unseen clip is a candidate. Clips with no genre or collaborative
         # signal score 0, so a new user still gets a feed (in clip order) and an
         # established user sees scored clips first, then the rest, then disliked genres.
-        .filter(~models.Clip.id.in_(interacted_clip_ids))
-        .order_by(
-            (
-                func.coalesce(genre_scores.c.score, literal(0))
-                + func.coalesce(collaborative_scores.c.score, literal(0))
-            ).desc(),
-            models.Clip.id,
-        )
+        query = query.filter(~models.Clip.id.in_(interacted_clip_ids))
+
+    query = _apply_song_filters(query, genre=genre, q=q)
+
+    query = query.order_by(
+        (
+            func.coalesce(genre_scores.c.score, literal(0))
+            + func.coalesce(collaborative_scores.c.score, literal(0))
+        ).desc(),
+        models.Clip.id,
     )
 
     if cursor is not None and isinstance(cursor, str):
@@ -395,17 +703,16 @@ def get_personalized_feed(
     has_next_page = len(feed_items) > limit
     feed_items = feed_items[:limit]
 
+    clip_ids = [clip.id for clip, _song, _score in feed_items]
+    flags = _get_user_like_save_map(db, user_id, clip_ids)
+
     items = [
-        {
-            "clip_id": clip.id,
-            "song_id": clip.song_id,
-            "title": song.title,
-            "artist": song.artist,
-            "youtube_id": song.youtube_id,
-            "start_time": clip.start_time,
-            "end_time": clip.end_time,
-            "genre": song.genre,
-        }
+        _serialize_clip_item(
+            clip,
+            song,
+            liked=flags.get(clip.id, {}).get("like", False),
+            saved=flags.get(clip.id, {}).get("save", False),
+        )
         for clip, song, _score in feed_items
     ]
 

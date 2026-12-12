@@ -5,6 +5,24 @@ Newest entries go at the top of "Log". Update this file whenever code changes.
 
 ## Log
 
+### 2026-12-12 — Library, Real Interaction Toggles, Genre/Search Filters, Admin Studio & Deployment Config
+
+- **User Library & Real Interaction Toggles (`main.py`, `schemas.py`, `static/index.html`)**:
+  - Added `DELETE /interactions?clip_id=...&action=...` so users can genuinely unlike or unsave clips.
+  - Added `GET /me/library` returning a user's saved/liked clips in reverse chronological order with `liked` and `saved` flags.
+  - Included `liked` and `saved` booleans in `/feed` and `/feed/personalized` items so UI buttons stay accurate when navigating back (`Prev`) or replaying clips.
+  - Added the **My Library** modal (`Saved` and `Liked` tabs) with one-click playback and removal, and fixed `slideReel("next")` so liked/saved/completed clips are not penalized with a `skip`.
+- **Genre Filtering, Search & Watch-Again Loop (`main.py`, `static/index.html`)**:
+  - Added `GET /genres`, case-insensitive `genre` and `q` (search) filters to both `/feed` and `/feed/personalized`, and `include_seen=true` support on `/feed/personalized`.
+  - Added a scrollable genre chip bar, debounced search input, and **Watch Again (All Clips)** / **Clear Filters** recovery actions on the empty state.
+- **Admin Studio, Async Ingestion & Audio Cleanup (`main.py`, `models.py`, `ingestion/ingest_song.py`, `static/index.html`)**:
+  - Added `PATCH /songs/{song_id}`, `DELETE /songs/{song_id}` (with safe cascade cleanup of interactions & clips), and `clips_count` on `GET /api/songs`.
+  - Added `POST /songs/ingest/async` + `GET /songs/ingest/jobs/{job_id}` backed by `BackgroundTasks` so slow Whisper/LLM ingestion jobs no longer block or time out HTTP requests.
+  - Updated `ingest_song` to clean up temporary auto-downloaded `.mp3`/`.wav` files in `finally:` and removed leftover audio files from the repo root.
+- **Deployment Readiness (`main.py`, `requirements.txt`, `Procfile`, `render.yaml`, `.env.example`)**:
+  - Added `GET /health` (DB connectivity check), `CORSMiddleware`, `requirements.txt`, `Procfile`, `render.yaml`, and `.env.example`.
+- **Tests**: 47 tests pass (`venv\Scripts\python.exe -u -m unittest discover -s . -p "test_*.py" -v`).
+
 ### 2026-11-16 — Interactive Timeline Scrubber & Seek Controls
 
 - **Timeline Scrubber (`static/index.html`)**:

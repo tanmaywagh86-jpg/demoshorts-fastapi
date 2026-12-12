@@ -413,6 +413,184 @@ class ProtectedEndpointsTest(unittest.TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertIn("DemoShorts", resp.text)
         self.assertIn("yt-player-container", resp.text)
+        self.assertIn("library-modal", resp.text)
+        self.assertIn("genre-chips", resp.text)
+
+    def test_delete_interaction_and_user_library(self):
+        headers = {"Authorization": f"Bearer {self.token_a}"}
+
+        # User A already liked clip_pop_1 in setUp; also save clip_rock
+        save_resp = self.client.post(
+            "/interactions",
+            headers=headers,
+            json={"clip_id": self.clip_rock_id, "action": "save"},
+        )
+        self.assertEqual(save_resp.status_code, 200)
+
+        # Library saved tab returns clip_rock
+        saved_lib = self.client.get("/me/library?action=save", headers=headers)
+        self.assertEqual(saved_lib.status_code, 200)
+        saved_items = saved_lib.json()["items"]
+        self.assertEqual([i["clip_id"] for i in saved_items], [self.clip_rock_id])
+        self.assertTrue(saved_items[0]["saved"])
+
+        # Library liked tab returns clip_pop_1
+        liked_lib = self.client.get("/me/library?action=like", headers=headers)
+        self.assertEqual(liked_lib.status_code, 200)
+        self.assertEqual(
+            [i["clip_id"] for i in liked_lib.json()["items"]],
+            [self.clip_pop_1_id],
+        )
+
+        # Delete the save interaction
+        del_resp = self.client.delete(
+            f"/interactions?clip_id={self.clip_rock_id}&action=save",
+            headers=headers,
+        )
+        self.assertEqual(del_resp.status_code, 200)
+        self.assertTrue(del_resp.json()["deleted"])
+
+        # Deleting again is idempotent
+        del_again = self.client.delete(
+            f"/interactions?clip_id={self.clip_rock_id}&action=save",
+            headers=headers,
+        )
+        self.assertEqual(del_again.status_code, 200)
+        self.assertFalse(del_again.json()["deleted"])
+
+        # Saved library is now empty
+        saved_after = self.client.get("/me/library?action=save", headers=headers)
+        self.assertEqual(saved_after.json()["items"], [])
+
+    def test_genres_search_and_include_seen_feed(self):
+        genres_resp = self.client.get("/genres")
+        self.assertEqual(genres_resp.status_code, 200)
+        self.assertEqual(genres_resp.json()["genres"], ["pop", "rock"])
+
+        # Public feed search & case-insensitive genre filter
+        pop_feed = self.client.get("/feed?genre=POP")
+        self.assertEqual(pop_feed.status_code, 200)
+        self.assertEqual(
+            [i["clip_id"] for i in pop_feed.json()["items"]],
+            [self.clip_pop_1_id, self.clip_pop_2_id],
+        )
+
+        rock_search = self.client.get("/feed?q=rock")
+        self.assertEqual(rock_search.status_code, 200)
+        self.assertEqual(
+            [i["clip_id"] for i in rock_search.json()["items"]],
+            [self.clip_rock_id],
+        )
+
+        # Personalized feed excludes seen clip_pop_1 unless include_seen=true
+        headers = {"Authorization": f"Bearer {self.token_a}"}
+        seen_excluded = self.client.get(
+            "/feed/personalized?genre=pop", headers=headers
+        ).json()["items"]
+        self.assertEqual([i["clip_id"] for i in seen_excluded], [self.clip_pop_2_id])
+
+        with_seen = self.client.get(
+            "/feed/personalized?genre=pop&include_seen=true", headers=headers
+        ).json()["items"]
+        self.assertEqual(
+            sorted(i["clip_id"] for i in with_seen),
+            [self.clip_pop_1_id, self.clip_pop_2_id],
+        )
+        pop1_item = next(i for i in with_seen if i["clip_id"] == self.clip_pop_1_id)
+        self.assertTrue(pop1_item["liked"])
+        self.assertFalse(pop1_item["saved"])
+
+    def test_admin_update_and_delete_song_and_health(self):
+        health = self.client.get("/health")
+        self.assertEqual(health.status_code, 200)
+        self.assertEqual(health.json()["status"], "ok")
+
+        songs = self.client.get("/api/songs").json()
+        pop_song_id = next(s["id"] for s in songs if s["youtube_id"] == "pop_yt")
+        self.assertEqual(
+            next(s["clips_count"] for s in songs if s["id"] == pop_song_id), 2
+        )
+
+        # Non-admin cannot patch or delete
+        self.assertEqual(
+            self.client.patch(
+                f"/songs/{pop_song_id}",
+                headers={"Authorization": f"Bearer {self.token_b}"},
+                json={"title": "Hacked"},
+            ).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.delete(
+                f"/songs/{pop_song_id}",
+                headers={"Authorization": f"Bearer {self.token_b}"},
+            ).status_code,
+            403,
+        )
+
+        # Admin updates title & genre
+        patched = self.client.patch(
+            f"/songs/{pop_song_id}",
+            headers={"Authorization": f"Bearer {self.token_a}"},
+            json={"title": "Updated Pop Song", "genre": "indie"},
+        )
+        self.assertEqual(patched.status_code, 200)
+        self.assertEqual(patched.json()["title"], "Updated Pop Song")
+        self.assertEqual(patched.json()["genre"], "indie")
+
+        # Admin deletes song (must cascade clips & interactions without FK error)
+        deleted = self.client.delete(
+            f"/songs/{pop_song_id}",
+            headers={"Authorization": f"Bearer {self.token_a}"},
+        )
+        self.assertEqual(deleted.status_code, 200)
+        self.assertTrue(deleted.json()["deleted"])
+
+        remaining_ids = [s["youtube_id"] for s in self.client.get("/api/songs").json()]
+        self.assertEqual(remaining_ids, ["rock_yt"])
+
+    def test_async_ingest_endpoint(self):
+        from unittest.mock import patch
+
+        mock_summary = {
+            "song_id": 55,
+            "youtube_id": "async_yt_01",
+            "title": "Async Song",
+            "artist": "Async Artist",
+            "genre": "pop",
+            "transcript_found": True,
+            "groq_candidates_count": 1,
+            "audio_candidates_count": 0,
+            "total_candidates": 1,
+            "saved_clips_count": 1,
+            "clips": [
+                {
+                    "id": 201,
+                    "song_id": 55,
+                    "start_time": 10.0,
+                    "end_time": 40.0,
+                    "source": "groq",
+                    "reason": "Hook",
+                }
+            ],
+        }
+        payload = {"url": "https://www.youtube.com/watch?v=async_yt_01", "genre": "pop"}
+        with patch("ingestion.ingest_song.ingest_song", return_value=mock_summary):
+            queued = self.client.post(
+                "/songs/ingest/async",
+                headers={"Authorization": f"Bearer {self.token_a}"},
+                json=payload,
+            )
+            self.assertEqual(queued.status_code, 202)
+            job_id = queued.json()["job_id"]
+
+            status_resp = self.client.get(
+                f"/songs/ingest/jobs/{job_id}",
+                headers={"Authorization": f"Bearer {self.token_a}"},
+            )
+            self.assertEqual(status_resp.status_code, 200)
+            self.assertEqual(status_resp.json()["status"], "completed")
+            self.assertEqual(status_resp.json()["result"]["title"], "Async Song")
 
 
 if __name__ == "__main__":

@@ -38,7 +38,11 @@ class Clip(Base):
     end_time = Column(Float)
 
     song = relationship("Song", back_populates="clips")
-    interactions = relationship("Interaction", back_populates="clip")
+    interactions = relationship(
+        "Interaction",
+        back_populates="clip",
+        cascade="all, delete-orphan",
+    )
 
 
 class User(Base):

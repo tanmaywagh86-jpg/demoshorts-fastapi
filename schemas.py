@@ -23,6 +23,12 @@ class InteractionResponse(BaseModel):
         from_attributes = True
 
 
+class InteractionDeleteResponse(BaseModel):
+    deleted: bool
+    clip_id: int
+    action: InteractionAction
+
+
 class SongCreateRequest(BaseModel):
     youtube_id: str
     title: str
@@ -35,6 +41,21 @@ class SongCreateResponse(SongCreateRequest):
 
     class Config:
         from_attributes = True
+
+
+class SongListResponse(SongCreateResponse):
+    clips_count: int = 0
+
+
+class SongUpdateRequest(BaseModel):
+    title: str | None = None
+    artist: str | None = None
+    genre: str | None = None
+
+
+class SongDeleteResponse(BaseModel):
+    deleted: bool
+    song_id: int
 
 
 class SongIngestRequest(BaseModel):
@@ -66,6 +87,13 @@ class SongIngestResponse(BaseModel):
     total_candidates: int
     saved_clips_count: int
     clips: list[IngestedClipSummary]
+
+
+class AsyncIngestJobResponse(BaseModel):
+    job_id: str
+    status: str
+    result: SongIngestResponse | None = None
+    error: str | None = None
 
 
 class UserRegisterRequest(BaseModel):
