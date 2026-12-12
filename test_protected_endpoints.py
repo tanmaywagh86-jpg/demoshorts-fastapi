@@ -592,6 +592,44 @@ class ProtectedEndpointsTest(unittest.TestCase):
             self.assertEqual(status_resp.json()["status"], "completed")
             self.assertEqual(status_resp.json()["result"]["title"], "Async Song")
 
+    def test_diversified_feed_interleaves_songs(self):
+        # SetUp has pop (2 clips) then rock (1 clip).
+        # With diversify=true, public feed yields 1 clip per song first, then 2nd clip of pop.
+        page1 = self.client.get("/feed?limit=2&diversify=true").json()
+        self.assertEqual(
+            [item["clip_id"] for item in page1["items"]],
+            [self.clip_pop_1_id, self.clip_rock_id],
+        )
+        self.assertIsNotNone(page1["next_cursor"])
+
+        page2 = self.client.get(
+            f"/feed?limit=2&diversify=true&cursor={page1['next_cursor']}"
+        ).json()
+        self.assertEqual(
+            [item["clip_id"] for item in page2["items"]],
+            [self.clip_pop_2_id],
+        )
+        self.assertIsNone(page2["next_cursor"])
+
+        # Personalized feed with diversify=true for cold-start user_b also interleaves songs
+        headers_b = {"Authorization": f"Bearer {self.token_b}"}
+        pers1 = self.client.get(
+            "/feed/personalized?limit=2&diversify=true", headers=headers_b
+        ).json()
+        self.assertEqual(
+            [item["clip_id"] for item in pers1["items"]],
+            [self.clip_pop_1_id, self.clip_rock_id],
+        )
+        pers2 = self.client.get(
+            f"/feed/personalized?limit=2&diversify=true&cursor={pers1['next_cursor']}",
+            headers=headers_b,
+        ).json()
+        self.assertEqual(
+            [item["clip_id"] for item in pers2["items"]],
+            [self.clip_pop_2_id],
+        )
+        self.assertIsNone(pers2["next_cursor"])
+
 
 if __name__ == "__main__":
     unittest.main()

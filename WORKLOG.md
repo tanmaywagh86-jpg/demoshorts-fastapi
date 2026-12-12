@@ -5,6 +5,15 @@ Newest entries go at the top of "Log". Update this file whenever code changes.
 
 ## Log
 
+### 2026-12-13 — Diversify feed across songs & expand playable catalog
+
+- **Song Diversification (`main.py`, `static/index.html`, `test_protected_endpoints.py`)**:
+  - Added `diversify: bool = False` query support on both `GET /feed` and `GET /feed/personalized` using `ROW_NUMBER() OVER (PARTITION BY song_id ORDER BY id)` with keyset cursor pagination (`rank:clip_id` and `rank:score:clip_id`), ensuring users hear one clip per song before repeating a song.
+  - Updated `loadFeed()` in `static/index.html` to request `limit=20&diversify=true`.
+  - Added `test_diversified_feed_interleaves_songs` in `test_protected_endpoints.py`; all 48 unit tests pass (`OK`).
+- **Catalog Expansion (DB only)**:
+  - Ingested and browser-verified 4 additional embed-playable songs across genres: *Apna Bana Le* (`UEvOsQBu1jY`, bollywood), *Yaad Lagla* (`T6w78g0gihM`, marathi), *Faded* (`60ItHLz5WEA`, electronic), and *Tera Yaar Hoon Main* (`TsUS5ddz6cE`, bollywood).
+
 ### 2026-12-13 — Isolate 16:9 video frame & clean up YouTube UI clash
 
 - **Player Layout Redesign (`static/index.html`)**:

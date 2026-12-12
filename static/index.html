@@ -1505,7 +1505,7 @@
       if (token) headers["Authorization"] = `Bearer ${token}`;
 
       const endpoint = token ? "/feed/personalized" : "/feed";
-      const params = new URLSearchParams({ limit: "5" });
+      const params = new URLSearchParams({ limit: "20", diversify: "true" });
       if (cursor) params.set("cursor", cursor);
       if (activeGenre) params.set("genre", activeGenre);
       if (searchQuery) params.set("q", searchQuery);

@@ -423,11 +423,52 @@ def get_genres(db: Session = Depends(get_db)):
 @app.get("/feed")
 def get_feed(
     limit: int = Query(default=10, ge=1, le=20),
-    cursor: int | None = Query(default=None, ge=1),
+    cursor: str | None = Query(default=None),
     genre: str | None = Query(default=None),
     q: str | None = Query(default=None),
+    diversify: bool = False,
     db: Session = Depends(get_db),
 ):
+    if diversify:
+        ranked_clips = (
+            db.query(
+                models.Clip.id.label("clip_id"),
+                func.row_number()
+                .over(partition_by=models.Clip.song_id, order_by=models.Clip.id)
+                .label("song_rank"),
+            )
+            .subquery()
+        )
+        query = (
+            db.query(models.Clip, models.Song, ranked_clips.c.song_rank)
+            .join(models.Song, models.Clip.song_id == models.Song.id)
+            .join(ranked_clips, models.Clip.id == ranked_clips.c.clip_id)
+            .order_by(ranked_clips.c.song_rank, models.Clip.id)
+        )
+        query = _apply_song_filters(query, genre=genre, q=q)
+
+        if cursor is not None and isinstance(cursor, str):
+            try:
+                c_rank, c_id = map(int, cursor.split(":", 1))
+            except ValueError as error:
+                raise HTTPException(status_code=422, detail="Invalid cursor") from error
+            query = query.filter(
+                or_(
+                    ranked_clips.c.song_rank > c_rank,
+                    (ranked_clips.c.song_rank == c_rank) & (models.Clip.id > c_id),
+                )
+            )
+
+        rows = query.limit(limit + 1).all()
+        has_next_page = len(rows) > limit
+        rows = rows[:limit]
+
+        items = [_serialize_clip_item(clip, song) for clip, song, _rank in rows]
+        return {
+            "items": items,
+            "next_cursor": f"{rows[-1][2]}:{rows[-1][0].id}" if has_next_page else None,
+        }
+
     query = (
         db.query(models.Clip, models.Song)
         .join(models.Song, models.Clip.song_id == models.Song.id)
@@ -437,7 +478,13 @@ def get_feed(
     query = _apply_song_filters(query, genre=genre, q=q)
 
     if cursor is not None:
-        query = query.filter(models.Clip.id > cursor)
+        try:
+            cursor_int = int(cursor)
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail="Invalid cursor") from error
+        if cursor_int < 1:
+            raise HTTPException(status_code=422, detail="Invalid cursor")
+        query = query.filter(models.Clip.id > cursor_int)
 
     feed_items = query.limit(limit + 1).all()
     has_next_page = len(feed_items) > limit
@@ -561,6 +608,7 @@ def get_personalized_feed(
     genre: str | None = None,
     q: str | None = None,
     include_seen: bool = False,
+    diversify: bool = False,
     current_user: models.User = Depends(auth.get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -638,22 +686,51 @@ def get_personalized_feed(
         .subquery()
     )
 
-    query = (
-        db.query(
-            models.Clip,
-            models.Song,
-            (
-                func.coalesce(genre_scores.c.score, literal(0))
-                + func.coalesce(collaborative_scores.c.score, literal(0))
-            ).label("score"),
-        )
-        .join(models.Song, models.Clip.song_id == models.Song.id)
-        .outerjoin(genre_scores, models.Song.genre == genre_scores.c.genre)
-        .outerjoin(
-            collaborative_scores,
-            models.Clip.id == collaborative_scores.c.clip_id,
-        )
+    total_score = (
+        func.coalesce(genre_scores.c.score, literal(0))
+        + func.coalesce(collaborative_scores.c.score, literal(0))
     )
+
+    ranked_clips = (
+        db.query(
+            models.Clip.id.label("clip_id"),
+            func.row_number()
+            .over(partition_by=models.Clip.song_id, order_by=models.Clip.id)
+            .label("song_rank"),
+        )
+        .subquery()
+    )
+
+    if diversify:
+        query = (
+            db.query(
+                models.Clip,
+                models.Song,
+                total_score.label("score"),
+                ranked_clips.c.song_rank,
+            )
+            .join(models.Song, models.Clip.song_id == models.Song.id)
+            .join(ranked_clips, models.Clip.id == ranked_clips.c.clip_id)
+            .outerjoin(genre_scores, models.Song.genre == genre_scores.c.genre)
+            .outerjoin(
+                collaborative_scores,
+                models.Clip.id == collaborative_scores.c.clip_id,
+            )
+        )
+    else:
+        query = (
+            db.query(
+                models.Clip,
+                models.Song,
+                total_score.label("score"),
+            )
+            .join(models.Song, models.Clip.song_id == models.Song.id)
+            .outerjoin(genre_scores, models.Song.genre == genre_scores.c.genre)
+            .outerjoin(
+                collaborative_scores,
+                models.Clip.id == collaborative_scores.c.clip_id,
+            )
+        )
 
     if not include_seen:
         interacted_clip_ids = (
@@ -667,60 +744,74 @@ def get_personalized_feed(
 
     query = _apply_song_filters(query, genre=genre, q=q)
 
-    query = query.order_by(
-        (
-            func.coalesce(genre_scores.c.score, literal(0))
-            + func.coalesce(collaborative_scores.c.score, literal(0))
-        ).desc(),
-        models.Clip.id,
-    )
+    if diversify:
+        query = query.order_by(
+            ranked_clips.c.song_rank.asc(),
+            total_score.desc(),
+            models.Clip.id,
+        )
+    else:
+        query = query.order_by(
+            total_score.desc(),
+            models.Clip.id,
+        )
 
     if cursor is not None and isinstance(cursor, str):
-        try:
-            cursor_score, cursor_clip_id = map(int, cursor.split(":", 1))
-        except ValueError as error:
-            raise HTTPException(status_code=422, detail="Invalid cursor") from error
-
-        query = query.filter(
-            or_(
-                (
-                    func.coalesce(genre_scores.c.score, literal(0))
-                    + func.coalesce(collaborative_scores.c.score, literal(0))
+        if diversify:
+            try:
+                c_rank, c_score, c_id = map(int, cursor.split(":", 2))
+            except ValueError as error:
+                raise HTTPException(status_code=422, detail="Invalid cursor") from error
+            query = query.filter(
+                or_(
+                    ranked_clips.c.song_rank > c_rank,
+                    (ranked_clips.c.song_rank == c_rank) & (total_score < c_score),
+                    (ranked_clips.c.song_rank == c_rank)
+                    & (total_score == c_score)
+                    & (models.Clip.id > c_id),
                 )
-                < cursor_score,
-                (
-                    (
-                        func.coalesce(genre_scores.c.score, literal(0))
-                        + func.coalesce(collaborative_scores.c.score, literal(0))
-                    )
-                    == cursor_score
-                )
-                & (models.Clip.id > cursor_clip_id),
             )
-        )
+        else:
+            try:
+                cursor_score, cursor_clip_id = map(int, cursor.split(":", 1))
+            except ValueError as error:
+                raise HTTPException(status_code=422, detail="Invalid cursor") from error
+
+            query = query.filter(
+                or_(
+                    total_score < cursor_score,
+                    (total_score == cursor_score) & (models.Clip.id > cursor_clip_id),
+                )
+            )
 
     feed_items = query.limit(limit + 1).all()
     has_next_page = len(feed_items) > limit
     feed_items = feed_items[:limit]
 
-    clip_ids = [clip.id for clip, _song, _score in feed_items]
+    clip_ids = [row[0].id for row in feed_items]
     flags = _get_user_like_save_map(db, user_id, clip_ids)
 
     items = [
         _serialize_clip_item(
-            clip,
-            song,
-            liked=flags.get(clip.id, {}).get("like", False),
-            saved=flags.get(clip.id, {}).get("save", False),
+            row[0],
+            row[1],
+            liked=flags.get(row[0].id, {}).get("like", False),
+            saved=flags.get(row[0].id, {}).get("save", False),
         )
-        for clip, song, _score in feed_items
+        for row in feed_items
     ]
+
+    if has_next_page:
+        last_row = feed_items[-1]
+        next_cursor = (
+            f"{last_row[3]}:{last_row[2]}:{last_row[0].id}"
+            if diversify
+            else f"{last_row[2]}:{last_row[0].id}"
+        )
+    else:
+        next_cursor = None
 
     return {
         "items": items,
-        "next_cursor": (
-            f"{feed_items[-1][2]}:{feed_items[-1][0].id}"
-            if has_next_page
-            else None
-        ),
+        "next_cursor": next_cursor,
     }
