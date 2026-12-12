@@ -567,6 +567,68 @@
       animation: hintFade 4.5s ease forwards;
     }
 
+    .status-toast {
+      position: absolute;
+      top: 106px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 36;
+      background: rgba(18, 22, 34, 0.92);
+      border: 1px solid rgba(0, 240, 255, 0.35);
+      color: #e2e8f0;
+      font-size: 0.75rem;
+      font-weight: 600;
+      padding: 7px 14px;
+      border-radius: 999px;
+      display: none;
+      white-space: nowrap;
+      pointer-events: none;
+      box-shadow: 0 6px 20px rgba(0,0,0,0.6);
+    }
+
+    .unmute-pill {
+      position: absolute;
+      top: 146px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 37;
+      background: rgba(255, 45, 117, 0.9);
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      color: #fff;
+      font-size: 0.76rem;
+      font-weight: 700;
+      padding: 7px 15px;
+      border-radius: 999px;
+      cursor: pointer;
+      display: none;
+      box-shadow: 0 6px 20px rgba(255, 45, 117, 0.45);
+    }
+
+    .paused-indicator {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: 68px;
+      height: 68px;
+      border-radius: 50%;
+      background: rgba(0, 0, 0, 0.65);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 26;
+      pointer-events: none;
+    }
+
+    .paused-indicator svg {
+      width: 30px;
+      height: 30px;
+      fill: #fff;
+      margin-left: 3px;
+    }
+
     /* Library & Admin List Styles */
     .modal-card.wide {
       max-width: 460px;
@@ -872,6 +934,9 @@
       Swipe or touchpad scroll for next clip
     </div>
 
+    <div id="status-toast" class="status-toast"></div>
+    <button id="unmute-pill" class="unmute-pill" type="button" onclick="unmutePlayer()">Tap for sound</button>
+
     <!-- Center Loading / Empty State -->
     <div id="loader-state" class="center-message">
       <div class="spinner"></div>
@@ -897,6 +962,11 @@
         <!-- Gesture surface intercepts touch swipes, touchpad two-finger scrolls and click-drags -->
         <div id="gesture-surface" class="gesture-surface"></div>
       </main>
+
+      <!-- Persistent Paused Play Icon -->
+      <div id="paused-indicator" class="paused-indicator">
+        <svg viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+      </div>
 
       <!-- Center Play/Pause Visual Feedback -->
       <div id="play-pause-feedback" class="center-play-feedback">
@@ -1071,6 +1141,13 @@
     let currentLibraryTab = "save";
     let currentLibraryItems = [];
     let adminSongsCache = [];
+    let failedVideoIds = new Set();
+    let consecutiveErrorSkips = 0;
+    let autoplayCheckTimer = null;
+    let errorSkipTimer = null;
+    let statusToastTimer = null;
+    let hasErrorOnCurrent = false;
+    let lastNavDirection = "next";
 
     // DOM Elements
     const reelStage = document.getElementById("reel-stage");
@@ -1125,19 +1202,97 @@
             }
           },
           onStateChange: (event) => {
+            const pausedIcon = document.getElementById("paused-indicator");
             if (event.data === YT.PlayerState.PLAYING) {
+              consecutiveErrorSkips = 0;
+              hasErrorOnCurrent = false;
+              clearTimeout(autoplayCheckTimer);
+              if (pausedIcon) pausedIcon.style.display = "none";
+              if (ytPlayer.isMuted && ytPlayer.isMuted()) {
+                const unmutePill = document.getElementById("unmute-pill");
+                if (unmutePill) unmutePill.style.display = "inline-block";
+              }
               startTrackingProgress();
+            } else if (event.data === YT.PlayerState.PAUSED) {
+              if (!hasErrorOnCurrent && pausedIcon) pausedIcon.style.display = "flex";
             }
           },
           onError: (event) => {
             console.warn("YouTube player error:", event.data);
+            hasErrorOnCurrent = true;
+            clearTimeout(autoplayCheckTimer);
+            const pausedIcon = document.getElementById("paused-indicator");
+            if (pausedIcon) pausedIcon.style.display = "none";
+
+            const clip = feedClips[currentIndex];
+            if (clip && clip.youtube_id) {
+              failedVideoIds.add(clip.youtube_id);
+            }
+
             const src = document.getElementById("clip-source");
             const extLink = document.getElementById("yt-external-link");
             const href = extLink ? extLink.href : "#";
-            if (src) src.innerHTML = `Owner restricted embedding. <a href="${href}" target="_blank" style="color: var(--accent-cyan); text-decoration: underline;">Watch on YouTube ↗</a> or swipe next.`;
+            if (src) src.innerHTML = `Owner restricted embedding. <a href="${href}" target="_blank" style="color: var(--accent-cyan); text-decoration: underline;">Watch on YouTube ↗</a>`;
+
+            if (lastNavDirection !== "prev") {
+              autoSkipRestrictedClip();
+            }
           }
         }
       });
+    }
+
+    function showStatusToast(msg, durationMs = 2400) {
+      const toast = document.getElementById("status-toast");
+      if (!toast) return;
+      toast.textContent = msg;
+      toast.style.display = "block";
+      clearTimeout(statusToastTimer);
+      statusToastTimer = setTimeout(() => {
+        toast.style.display = "none";
+      }, durationMs);
+    }
+
+    function unmutePlayer() {
+      if (!ytPlayer) return;
+      try {
+        if (ytPlayer.unMute) ytPlayer.unMute();
+        if (ytPlayer.playVideo) ytPlayer.playVideo();
+      } catch (err) {}
+      const unmutePill = document.getElementById("unmute-pill");
+      if (unmutePill) unmutePill.style.display = "none";
+    }
+
+    async function autoSkipRestrictedClip() {
+      clearTimeout(errorSkipTimer);
+      if (consecutiveErrorSkips >= 30) {
+        showStatusToast("Most clips in this view restrict embedding. Try another genre.", 3500);
+        return;
+      }
+      consecutiveErrorSkips++;
+      showStatusToast("Track restricts YouTube embeds — finding next playable song...", 2200);
+
+      errorSkipTimer = setTimeout(async () => {
+        // Load more clips if needed before advancing
+        if (currentIndex >= feedClips.length - 2 && nextCursor) {
+          await loadFeed(nextCursor);
+        }
+
+        let nextIdx = currentIndex + 1;
+        while (nextIdx < feedClips.length && failedVideoIds.has(feedClips[nextIdx].youtube_id)) {
+          nextIdx++;
+          if (nextIdx >= feedClips.length - 1 && nextCursor) {
+            await loadFeed(nextCursor);
+          }
+        }
+
+        if (nextIdx < feedClips.length) {
+          currentIndex = nextIdx;
+          playCurrentClip();
+        } else {
+          showStatusToast("All matching clips restrict embedding. Tap 'Watch on YouTube ↗'.", 4000);
+        }
+      }, 350);
     }
 
     if (window.YT && window.YT.Player) {
@@ -1155,6 +1310,11 @@
         return;
       }
       try {
+        if (ytPlayer.isMuted && ytPlayer.isMuted()) {
+          unmutePlayer();
+          showPlayPauseFeedback(true);
+          return;
+        }
         const state = ytPlayer.getPlayerState ? ytPlayer.getPlayerState() : -1;
         if (state === YT.PlayerState.PLAYING) {
           ytPlayer.pauseVideo();
@@ -1266,6 +1426,9 @@
         feedClips = [];
         currentIndex = 0;
         nextCursor = null;
+        consecutiveErrorSkips = 0;
+        lastNavDirection = "next";
+        clearTimeout(errorSkipTimer);
         document.getElementById("loader-state").style.display = "flex";
         document.getElementById("empty-state").style.display = "none";
       }
@@ -1362,6 +1525,12 @@
       if (currentIndex < 0) currentIndex = 0;
       if (currentIndex >= feedClips.length) return;
 
+      clearTimeout(autoplayCheckTimer);
+      clearTimeout(errorSkipTimer);
+      hasErrorOnCurrent = false;
+      const pausedIcon = document.getElementById("paused-indicator");
+      if (pausedIcon) pausedIcon.style.display = "none";
+
       const clip = feedClips[currentIndex];
       updateClipUI(clip);
       hasCompletedCurrent = false;
@@ -1375,6 +1544,20 @@
           endSeconds: clip.end_time
         });
         ytPlayer.playVideo();
+
+        // Fallback if browser blocks unmuted autoplay on initial load
+        autoplayCheckTimer = setTimeout(() => {
+          if (hasErrorOnCurrent || !ytPlayer || !ytPlayer.getPlayerState) return;
+          const st = ytPlayer.getPlayerState();
+          if (st !== YT.PlayerState.PLAYING && st !== YT.PlayerState.BUFFERING) {
+            try {
+              if (ytPlayer.mute) ytPlayer.mute();
+              ytPlayer.playVideo();
+              const unmutePill = document.getElementById("unmute-pill");
+              if (unmutePill) unmutePill.style.display = "inline-block";
+            } catch (err) {}
+          }
+        }, 900);
       } catch (e) {
         console.error("Player loadVideo error:", e);
       }
@@ -1492,6 +1675,8 @@
 
     function slideReel(direction) {
       if (isReelTransitioning) return;
+      lastNavDirection = direction;
+      clearTimeout(errorSkipTimer);
 
       if (direction === "next") {
         if (currentIndex >= feedClips.length - 1 && !nextCursor) {
@@ -1507,7 +1692,7 @@
 
         isReelTransitioning = true;
         const outgoingClip = feedClips[currentIndex];
-        if (outgoingClip && !outgoingClip.liked && !outgoingClip.saved && !hasCompletedCurrent) {
+        if (outgoingClip && !outgoingClip.liked && !outgoingClip.saved && !hasCompletedCurrent && !hasErrorOnCurrent) {
           submitInteraction("skip");
         }
 

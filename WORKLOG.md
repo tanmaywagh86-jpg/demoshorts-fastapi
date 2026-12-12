@@ -5,6 +5,13 @@ Newest entries go at the top of "Log". Update this file whenever code changes.
 
 ## Log
 
+### 2026-12-12 — Auto-skip owner-restricted YouTube embeds & autoplay fallback
+
+- **Playback Resilience (`static/index.html`)**:
+  - Tracked `failedVideoIds` when YouTube's embed player triggers `onError` (e.g. owner-restricted embeds on *Demons*, *Zara Sa*, *Fandry Song*, *Har Kisi Ko Nahi Milta*) and automatically skipped forward to the next playable clip without penalizing user recommendation scores (`skip`).
+  - Added a persistent centered play indicator (`#paused-indicator`) when paused, a `#status-toast` during auto-skipping, and a muted-autoplay fallback + `#unmute-pill` (`Tap for sound`) if a browser blocks unmuted autoplay on initial load.
+  - Verified in live browser testing: fresh load on `http://127.0.0.1:8000/` auto-skipped the restricted tracks and started playing *Aaj Ki Raat* (`ri1Ar5nEq4s`).
+
 ### 2026-12-12 — Library, Real Interaction Toggles, Genre/Search Filters, Admin Studio & Deployment Config
 
 - **User Library & Real Interaction Toggles (`main.py`, `schemas.py`, `static/index.html`)**:
