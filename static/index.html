@@ -641,20 +641,21 @@
 
     .unmute-pill {
       position: absolute;
-      top: 146px;
+      top: 210px;
       left: 50%;
       transform: translateX(-50%);
       z-index: 37;
-      background: rgba(255, 45, 117, 0.9);
-      border: 1px solid rgba(255, 255, 255, 0.25);
+      background: rgba(255, 45, 117, 0.94);
+      border: 1px solid rgba(255, 255, 255, 0.35);
       color: #fff;
-      font-size: 0.76rem;
+      font-size: 0.8rem;
       font-weight: 700;
-      padding: 7px 15px;
+      padding: 8px 18px;
       border-radius: 999px;
       cursor: pointer;
       display: none;
-      box-shadow: 0 6px 20px rgba(255, 45, 117, 0.45);
+      backdrop-filter: blur(8px);
+      box-shadow: 0 8px 24px rgba(255, 45, 117, 0.55);
     }
 
     .paused-indicator {
@@ -988,7 +989,7 @@
     </div>
 
     <div id="status-toast" class="status-toast"></div>
-    <button id="unmute-pill" class="unmute-pill" type="button" onclick="unmutePlayer()">Tap for sound</button>
+    <button id="unmute-pill" class="unmute-pill" type="button" onclick="unmutePlayer()">🔇 Tap for sound</button>
 
     <!-- Center Loading / Empty State -->
     <div id="loader-state" class="center-message">
@@ -1207,10 +1208,22 @@
     let statusToastTimer = null;
     let hasErrorOnCurrent = false;
     let lastNavDirection = "next";
+    let userHasInteracted = false;
 
     // DOM Elements
     const reelStage = document.getElementById("reel-stage");
     const gestureSurface = document.getElementById("gesture-surface");
+
+    function markUserInteraction() {
+      userHasInteracted = true;
+      if (ytPlayer && ytPlayer.isMuted && ytPlayer.isMuted()) {
+        unmutePlayer();
+      }
+    }
+
+    document.addEventListener("pointerdown", markUserInteraction, { capture: true, passive: true });
+    document.addEventListener("keydown", markUserInteraction, { capture: true, passive: true });
+    document.addEventListener("touchstart", markUserInteraction, { capture: true, passive: true });
 
     function escapeHtml(value) {
       return String(value ?? "")
@@ -1272,8 +1285,12 @@
               if (pausedIcon) pausedIcon.style.display = "none";
               if (frameWrap) frameWrap.classList.remove("is-paused");
               if (ytPlayer.isMuted && ytPlayer.isMuted()) {
-                const unmutePill = document.getElementById("unmute-pill");
-                if (unmutePill) unmutePill.style.display = "inline-block";
+                if (userHasInteracted) {
+                  unmutePlayer();
+                } else {
+                  const unmutePill = document.getElementById("unmute-pill");
+                  if (unmutePill) unmutePill.style.display = "inline-block";
+                }
               }
               startTrackingProgress();
             } else if (event.data === YT.PlayerState.PAUSED) {
@@ -1325,6 +1342,7 @@
       if (!ytPlayer) return;
       try {
         if (ytPlayer.unMute) ytPlayer.unMute();
+        if (ytPlayer.setVolume) ytPlayer.setVolume(100);
         if (ytPlayer.playVideo) ytPlayer.playVideo();
       } catch (err) {}
       const unmutePill = document.getElementById("unmute-pill");
@@ -1608,6 +1626,12 @@
       if (!isPlayerReady || !ytPlayer || !ytPlayer.loadVideoById) return;
 
       try {
+        if (userHasInteracted) {
+          if (ytPlayer.unMute) ytPlayer.unMute();
+          if (ytPlayer.setVolume) ytPlayer.setVolume(100);
+          const unmutePill = document.getElementById("unmute-pill");
+          if (unmutePill) unmutePill.style.display = "none";
+        }
         ytPlayer.loadVideoById({
           videoId: clip.youtube_id,
           startSeconds: clip.start_time,
@@ -1615,19 +1639,21 @@
         });
         ytPlayer.playVideo();
 
-        // Fallback if browser blocks unmuted autoplay on initial load
-        autoplayCheckTimer = setTimeout(() => {
-          if (hasErrorOnCurrent || !ytPlayer || !ytPlayer.getPlayerState) return;
-          const st = ytPlayer.getPlayerState();
-          if (st !== YT.PlayerState.PLAYING && st !== YT.PlayerState.BUFFERING) {
-            try {
-              if (ytPlayer.mute) ytPlayer.mute();
-              ytPlayer.playVideo();
-              const unmutePill = document.getElementById("unmute-pill");
-              if (unmutePill) unmutePill.style.display = "inline-block";
-            } catch (err) {}
-          }
-        }, 900);
+        // Fallback only before user interaction if browser blocks unmuted autoplay on initial tab load
+        if (!userHasInteracted) {
+          autoplayCheckTimer = setTimeout(() => {
+            if (userHasInteracted || hasErrorOnCurrent || !ytPlayer || !ytPlayer.getPlayerState) return;
+            const st = ytPlayer.getPlayerState();
+            if (st !== YT.PlayerState.PLAYING && st !== YT.PlayerState.BUFFERING) {
+              try {
+                if (ytPlayer.mute) ytPlayer.mute();
+                ytPlayer.playVideo();
+                const unmutePill = document.getElementById("unmute-pill");
+                if (unmutePill) unmutePill.style.display = "inline-block";
+              } catch (err) {}
+            }
+          }, 1400);
+        }
       } catch (e) {
         console.error("Player loadVideo error:", e);
       }

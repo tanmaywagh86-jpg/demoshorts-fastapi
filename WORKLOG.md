@@ -5,6 +5,15 @@ Newest entries go at the top of "Log". Update this file whenever code changes.
 
 ## Log
 
+### 2026-12-13 — Fix autoplay mute bug & remove restricted starting songs
+
+- **Audio & Autoplay Fix (`static/index.html`)**:
+  - Tracked `userHasInteracted` across `pointerdown`, `keydown`, and `touchstart` so once the user interacts, every subsequent clip explicitly calls `unMute()` and `setVolume(100)` instead of getting muted by the initial autoplay fallback timer.
+  - Made the muted-autoplay fallback pill (`🔇 Tap for sound`) prominent (`top: 210px`) only when `!userHasInteracted` and the browser blocks unmuted initial autoplay.
+- **Database Cleanup (DB only)**:
+  - Removed the 4 embed-restricted starting songs (*Demons*, *Zara Sa*, *Fandry Song*, *Har Kisi Ko Nahi Milta*) and fixed the `"Bolllywood"` typo on *sitaare* -> `"bollywood"`, so Clip 1 (*Aaj Ki Raat*) starts playing immediately with zero skipped-video delays.
+- **Verified**: Browser check confirmed Clip 1 plays immediately without error/skip toasts, genre chips show `All`, `Bollywood`, `Electronic`, `Marathi`, and advancing clips plays cleanly unmuted. All 48 unit tests pass (`OK`).
+
 ### 2026-12-13 — Diversify feed across songs & expand playable catalog
 
 - **Song Diversification (`main.py`, `static/index.html`, `test_protected_endpoints.py`)**:
