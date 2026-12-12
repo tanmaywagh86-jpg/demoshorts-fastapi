@@ -1475,6 +1475,7 @@
       if (input) input.value = "";
       if (clearBtn) clearBtn.style.display = "none";
       searchQuery = "";
+      includeSeenMode = false;
       loadFeed();
     }
 
@@ -1512,6 +1513,7 @@
         feedClips = [];
         currentIndex = 0;
         nextCursor = null;
+        if (!token) includeSeenMode = false;
         consecutiveErrorSkips = 0;
         lastNavDirection = "next";
         clearTimeout(errorSkipTimer);
@@ -1539,11 +1541,40 @@
         }
 
         const data = await res.json();
-        const items = data.items || data;
+        let items = data.items || data || [];
         nextCursor = data.next_cursor || null;
 
+        // If logged-in user ran out of unseen clips, seamlessly append full catalog (include_seen=true)
+        if (token && !includeSeenMode && !nextCursor && items.length < 20) {
+          includeSeenMode = true;
+          const seenParams = new URLSearchParams({
+            limit: "20",
+            diversify: "true",
+            include_seen: "true"
+          });
+          if (activeGenre) seenParams.set("genre", activeGenre);
+          if (searchQuery) seenParams.set("q", searchQuery);
+          const seenRes = await fetch(`${endpoint}?${seenParams.toString()}`, { headers });
+          if (seenRes.ok) {
+            const seenData = await seenRes.json();
+            const seenItems = seenData.items || [];
+            const existingIds = new Set([
+              ...feedClips.map(c => c.clip_id),
+              ...items.map(c => c.clip_id),
+            ]);
+            const extra = seenItems.filter(c => !existingIds.has(c.clip_id));
+            if (items.length === 0 && extra.length > 0) {
+              showStatusToast("All caught up — replaying your personalized feed", 2600);
+            }
+            items = [...items, ...extra];
+            nextCursor = seenData.next_cursor || null;
+          }
+        }
+
         if (items && items.length > 0) {
-          feedClips = cursor ? [...feedClips, ...items] : items;
+          const seenClipIds = new Set(feedClips.map(c => c.clip_id));
+          const uniqueNew = items.filter(c => !seenClipIds.has(c.clip_id));
+          feedClips = cursor ? [...feedClips, ...uniqueNew] : items;
           document.getElementById("loader-state").style.display = "none";
           document.getElementById("empty-state").style.display = "none";
           document.getElementById("content-overlay").style.display = "block";
@@ -2248,6 +2279,7 @@
         localStorage.setItem("demoshorts_token", token);
 
         await fetchProfile();
+        includeSeenMode = false;
         updateAuthUI();
         closeModal("auth-modal");
         loadFeed();

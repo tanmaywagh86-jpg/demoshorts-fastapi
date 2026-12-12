@@ -5,6 +5,13 @@ Newest entries go at the top of "Log". Update this file whenever code changes.
 
 ## Log
 
+### 2026-12-13 — Seamless personalized feed continuation (`include_seen=true` fallback)
+
+- **Frontend Feed Continuation (`static/index.html`)**:
+  - Updated `loadFeed()` so when a logged-in user finishes or has fewer than 20 unseen personalized clips in `/feed/personalized`, it automatically appends the remaining personalized catalog (`include_seen=true`, deduplicated by `clip_id`) instead of shrinking the feed to 1–12 clips or hitting an empty dead end.
+  - Verified logged in as `tanmaywagh17`: feed loads `Clip 1 of 20` prioritizing the unseen clip (*Apna Bana Le*) first, followed seamlessly across *Mere Nishan*, *Yaad Lagla*, *Faded*, and *Aaj Ki Raat*.
+  - All 48 unit tests pass (`OK`).
+
 ### 2026-12-13 — Fix autoplay mute bug & remove restricted starting songs
 
 - **Audio & Autoplay Fix (`static/index.html`)**:
