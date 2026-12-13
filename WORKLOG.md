@@ -5,6 +5,19 @@ Newest entries go at the top of "Log". Update this file whenever code changes.
 
 ## Log
 
+### 2026-12-13 — Placement Readiness: Redis Caching, Artist Affinity, Docker & README
+
+- **Redis Caching Layer (`cache.py`, `main.py`, `requirements.txt`)**:
+  - Implemented `cache.py` using `redis.Redis.from_url` (`REDIS_URL`) with non-blocking `scan_iter` prefix invalidation and a thread-safe in-memory TTL fallback when Redis is unset or unreachable.
+  - Wired caching into `/feed`, `/feed/personalized`, `/me/library`, `/genres`, and `/api/songs` with automatic invalidation on interactions (`POST`/`DELETE /interactions`) and catalog changes (`POST`/`PATCH`/`DELETE /songs`, `/songs/ingest`, `/songs/ingest/async`).
+  - Updated `GET /health` to report active cache backend (`"redis"` or `"memory"`).
+- **Artist Affinity in Hybrid Recommender (`main.py`)**:
+  - Extended `get_personalized_feed` content-based scoring to combine **genre affinity** (`+3/-3`) and case-insensitive **artist affinity** (`+2/-2`) alongside **collaborative filtering**.
+- **Containerization, Documentation & Seed Cleanup**:
+  - Added `Dockerfile` (installing `ffmpeg` for Whisper/Librosa), `docker-compose.yml` (PostgreSQL + Redis + FastAPI), and a complete `README.md` with architecture diagram, API reference, and setup steps.
+  - Updated `render.yaml` and `.env.example` with managed Redis (`REDIS_URL`), and replaced `sample_songs.csv` with the 7 verified embed-playable songs.
+- **Tests**: Added `test_artist_affinity_boosts_same_artist_even_without_genre` and `test_cache_hit_and_invalidation` in `test_protected_endpoints.py`. All 50 unit tests pass (`OK`).
+
 ### 2026-12-13 — Seamless personalized feed continuation (`include_seen=true` fallback)
 
 - **Frontend Feed Continuation (`static/index.html`)**:
@@ -237,9 +250,9 @@ connects with the `.env` settings.
 
 ### Follow-ups
 
-- **Re-ingest songs** into the reset database (cached transcripts are in `transcript_cache/`, seed file in `sample_songs.csv`).
+- **Re-ingest songs** into a fresh database using `sample_songs.csv`.
 - **Make yourself admin**: register a user, then run `python make_admin.py <username>`.
-- Redis caching and a background job queue (deferred until scale warrants).
+- Externalize background ingestion jobs from FastAPI `BackgroundTasks` to a dedicated Celery/RQ worker if scaling to multiple app replicas.
 
 ### Write-up corrections
 

@@ -9,6 +9,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+import cache
 import models
 from database import Base
 from main import get_personalized_feed
@@ -29,6 +30,7 @@ class CollaborativeFeedTest(unittest.TestCase):
         Base.metadata.create_all(bind=engine)
 
     def setUp(self):
+        cache.clear_cache()
         Base.metadata.drop_all(bind=engine)
         Base.metadata.create_all(bind=engine)
         self.db = SessionLocal()

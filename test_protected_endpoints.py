@@ -12,6 +12,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 import auth
+import cache
 from database import Base, get_db
 from main import app
 import models
@@ -44,6 +45,7 @@ class ProtectedEndpointsTest(unittest.TestCase):
         Base.metadata.create_all(bind=test_engine)
 
     def setUp(self):
+        cache.clear_cache()
         Base.metadata.drop_all(bind=test_engine)
         Base.metadata.create_all(bind=test_engine)
         app.dependency_overrides[get_db] = override_get_db
@@ -629,6 +631,97 @@ class ProtectedEndpointsTest(unittest.TestCase):
             [self.clip_pop_2_id],
         )
         self.assertIsNone(pers2["next_cursor"])
+
+    def test_artist_affinity_boosts_same_artist_even_without_genre(self):
+        db = TestingSessionLocal()
+        song_indie_1 = models.Song(
+            title="Track One", artist="Same Artist", youtube_id="indie_a", genre=None
+        )
+        song_indie_2 = models.Song(
+            title="Track Two", artist="same artist", youtube_id="indie_b", genre=None
+        )
+        song_other = models.Song(
+            title="Other Track", artist="Other Artist", youtube_id="other_a", genre=None
+        )
+        db.add_all([song_indie_1, song_indie_2, song_other])
+        db.flush()
+
+        clip_1 = models.Clip(song_id=song_indie_1.id, start_time=0, end_time=30)
+        clip_2 = models.Clip(song_id=song_indie_2.id, start_time=0, end_time=30)
+        clip_other = models.Clip(song_id=song_other.id, start_time=0, end_time=30)
+        db.add_all([clip_1, clip_2, clip_other])
+        db.commit()
+        clip_1_id = clip_1.id
+        clip_2_id = clip_2.id
+        clip_other_id = clip_other.id
+        db.close()
+
+        headers_b = {"Authorization": f"Bearer {self.token_b}"}
+        # User B likes clip_1 (genre=None, artist="Same Artist")
+        resp = self.client.post(
+            "/interactions",
+            headers=headers_b,
+            json={"clip_id": clip_1_id, "action": "like"},
+        )
+        self.assertEqual(resp.status_code, 200)
+
+        items = self.client.get("/feed/personalized", headers=headers_b).json()["items"]
+        ids = [i["clip_id"] for i in items]
+        self.assertIn(clip_2_id, ids)
+        self.assertIn(clip_other_id, ids)
+        self.assertLess(ids.index(clip_2_id), ids.index(clip_other_id))
+
+    def test_cache_hit_and_invalidation(self):
+        from unittest.mock import MagicMock, patch
+
+        # 1. Public feed & genres warm the cache and invalidate when songs change
+        r1 = self.client.get("/genres")
+        self.assertEqual(r1.status_code, 200)
+        self.assertEqual(r1.json()["genres"], ["pop", "rock"])
+        self.assertIsNotNone(cache.cache_get_json("genres:all"))
+
+        # Add a song with a new genre -> must invalidate genres:all
+        created = self.client.post(
+            "/songs",
+            headers={"Authorization": f"Bearer {self.token_a}"},
+            json={
+                "youtube_id": "jazz_yt_99",
+                "title": "Jazz Tune",
+                "artist": "Jazz Artist",
+                "genre": "jazz",
+            },
+        )
+        self.assertEqual(created.status_code, 200)
+        self.assertIsNone(cache.cache_get_json("genres:all"))
+
+        r2 = self.client.get("/genres")
+        self.assertEqual(r2.json()["genres"], ["jazz", "pop", "rock"])
+
+        # 2. Personalized feed cache is invalidated on user interaction
+        headers_b = {"Authorization": f"Bearer {self.token_b}"}
+        pers_before = self.client.get("/feed/personalized", headers=headers_b).json()["items"]
+        self.assertIn(self.clip_rock_id, [i["clip_id"] for i in pers_before])
+
+        self.client.post(
+            "/interactions",
+            headers=headers_b,
+            json={"clip_id": self.clip_rock_id, "action": "like"},
+        )
+        pers_after = self.client.get("/feed/personalized", headers=headers_b).json()["items"]
+        self.assertNotIn(self.clip_rock_id, [i["clip_id"] for i in pers_after])
+
+        # 3. Verify cache.py uses Redis client when REDIS_URL client is active
+        fake_redis = MagicMock()
+        fake_redis.get.return_value = '{"cached": true}'
+        with patch.object(cache, "_get_redis_client", return_value=fake_redis):
+            self.assertEqual(cache.cache_backend_name(), "redis")
+            self.assertEqual(cache.cache_get_json("test:key"), {"cached": True})
+            cache.cache_set_json("test:key", {"ok": 1}, ttl_seconds=30)
+            fake_redis.setex.assert_called_once_with("test:key", 30, '{"ok": 1}')
+
+        # 4. Health reports cache backend
+        health = self.client.get("/health").json()
+        self.assertIn("cache", health)
 
 
 if __name__ == "__main__":

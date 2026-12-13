@@ -11,6 +11,7 @@ from sqlalchemy import case, func, literal, or_, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 import auth
+import cache
 import models
 import schemas
 from database import engine, SessionLocal, get_db
@@ -60,6 +61,7 @@ def _run_ingest_job(job_id: str, req: schemas.SongIngestRequest, bind) -> None:
         with _ingest_jobs_lock:
             _ingest_jobs[job_id]["status"] = "completed"
             _ingest_jobs[job_id]["result"] = result
+        cache.invalidate_catalog_caches()
     except Exception as exc:
         with _ingest_jobs_lock:
             _ingest_jobs[job_id]["status"] = "failed"
@@ -145,7 +147,11 @@ def health_check(db: Session = Depends(get_db)):
         db.execute(text("SELECT 1"))
     except Exception as exc:
         raise HTTPException(status_code=503, detail=f"Database unavailable: {exc}") from exc
-    return {"status": "ok", "database": "connected"}
+    return {
+        "status": "ok",
+        "database": "connected",
+        "cache": cache.cache_backend_name(),
+    }
 
 
 @app.get("/api/test")
@@ -212,6 +218,10 @@ def get_current_user_profile(
 # GET: Get all songs
 @app.get("/api/songs", response_model=list[schemas.SongListResponse])
 def get_songs(db: Session = Depends(get_db)):
+    cached = cache.cache_get_json("songs:list")
+    if cached is not None:
+        return [schemas.SongListResponse(**s) for s in cached]
+
     rows = (
         db.query(models.Song, func.count(models.Clip.id).label("clips_count"))
         .outerjoin(models.Clip, models.Clip.song_id == models.Song.id)
@@ -219,17 +229,19 @@ def get_songs(db: Session = Depends(get_db)):
         .order_by(models.Song.id)
         .all()
     )
-    return [
-        schemas.SongListResponse(
-            id=song.id,
-            youtube_id=song.youtube_id,
-            title=song.title,
-            artist=song.artist,
-            genre=song.genre,
-            clips_count=clips_count,
-        )
+    items = [
+        {
+            "id": song.id,
+            "youtube_id": song.youtube_id,
+            "title": song.title,
+            "artist": song.artist,
+            "genre": song.genre,
+            "clips_count": clips_count,
+        }
         for song, clips_count in rows
     ]
+    cache.cache_set_json("songs:list", items, ttl_seconds=120)
+    return [schemas.SongListResponse(**s) for s in items]
 
 
 @app.post("/songs", response_model=schemas.SongCreateResponse)
@@ -250,6 +262,7 @@ def create_song(
     db.add(db_song)
     db.commit()
     db.refresh(db_song)
+    cache.invalidate_catalog_caches()
     return db_song
 
 
@@ -274,6 +287,7 @@ def update_song(
 
     db.commit()
     db.refresh(song)
+    cache.invalidate_catalog_caches()
     clips_count = (
         db.query(func.count(models.Clip.id))
         .filter(models.Clip.song_id == song.id)
@@ -311,6 +325,7 @@ def delete_song(
 
     db.delete(song)
     db.commit()
+    cache.invalidate_catalog_caches()
     return {"deleted": True, "song_id": song_id}
 
 
@@ -331,6 +346,7 @@ def ingest_song_endpoint(
             use_whisper=req.use_whisper,
             db=db,
         )
+        cache.invalidate_catalog_caches()
         return result
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -410,6 +426,10 @@ def get_song_clips(song_id: int, db: Session = Depends(get_db)):
 
 @app.get("/genres")
 def get_genres(db: Session = Depends(get_db)):
+    cached = cache.cache_get_json("genres:all")
+    if cached is not None:
+        return cached
+
     rows = (
         db.query(models.Song.genre)
         .filter(models.Song.genre.isnot(None), models.Song.genre != "")
@@ -417,7 +437,9 @@ def get_genres(db: Session = Depends(get_db)):
         .all()
     )
     genres = sorted({g.strip() for (g,) in rows if g and g.strip()}, key=str.lower)
-    return {"genres": genres}
+    payload = {"genres": genres}
+    cache.cache_set_json("genres:all", payload, ttl_seconds=120)
+    return payload
 
 
 @app.get("/feed")
@@ -429,6 +451,14 @@ def get_feed(
     diversify: bool = False,
     db: Session = Depends(get_db),
 ):
+    cache_key = (
+        f"feed:public:{limit}:{cursor or ''}:{(genre or '').strip().lower()}:"
+        f"{(q or '').strip().lower()}:{int(bool(diversify))}"
+    )
+    cached = cache.cache_get_json(cache_key)
+    if cached is not None:
+        return cached
+
     if diversify:
         ranked_clips = (
             db.query(
@@ -464,10 +494,12 @@ def get_feed(
         rows = rows[:limit]
 
         items = [_serialize_clip_item(clip, song) for clip, song, _rank in rows]
-        return {
+        payload = {
             "items": items,
             "next_cursor": f"{rows[-1][2]}:{rows[-1][0].id}" if has_next_page else None,
         }
+        cache.cache_set_json(cache_key, payload, ttl_seconds=60)
+        return payload
 
     query = (
         db.query(models.Clip, models.Song)
@@ -495,10 +527,12 @@ def get_feed(
         for clip, song in feed_items
     ]
 
-    return {
+    payload = {
         "items": items,
         "next_cursor": items[-1]["clip_id"] if has_next_page else None,
     }
+    cache.cache_set_json(cache_key, payload, ttl_seconds=60)
+    return payload
 
 
 @app.post("/interactions", response_model=schemas.InteractionResponse)
@@ -533,6 +567,7 @@ def create_interaction(
     db.add(db_interaction)
     db.commit()
     db.refresh(db_interaction)
+    cache.invalidate_user_caches(current_user.id)
     return db_interaction
 
 
@@ -553,6 +588,7 @@ def delete_interaction(
         .delete(synchronize_session=False)
     )
     db.commit()
+    cache.invalidate_user_caches(current_user.id)
     return {
         "deleted": deleted_count > 0,
         "clip_id": clip_id,
@@ -566,6 +602,11 @@ def get_user_library(
     current_user: models.User = Depends(auth.get_current_user),
     db: Session = Depends(get_db),
 ):
+    cache_key = f"library:user:{current_user.id}:{action or 'all'}"
+    cached = cache.cache_get_json(cache_key)
+    if cached is not None:
+        return cached
+
     target_actions = (action,) if action is not None else ("like", "save")
     rows = (
         db.query(models.Interaction, models.Clip, models.Song)
@@ -598,7 +639,9 @@ def get_user_library(
             )
         )
 
-    return {"items": items}
+    payload = {"items": items}
+    cache.cache_set_json(cache_key, payload, ttl_seconds=60)
+    return payload
 
 
 @app.get("/feed/personalized")
@@ -613,6 +656,14 @@ def get_personalized_feed(
     db: Session = Depends(get_db),
 ):
     user_id = current_user.id
+    cache_key = (
+        f"feed:user:{user_id}:{limit}:{cursor or ''}:{(genre or '').strip().lower()}:"
+        f"{(q or '').strip().lower()}:{int(bool(include_seen))}:{int(bool(diversify))}"
+    )
+    cached = cache.cache_get_json(cache_key)
+    if cached is not None:
+        return cached
+
     action_score = case(
         (models.Interaction.action == "like", 3),
         (models.Interaction.action == "save", 3),
@@ -636,6 +687,32 @@ def get_personalized_feed(
             models.Song.genre.isnot(None),
         )
         .group_by(models.Song.genre)
+        .subquery()
+    )
+
+    artist_action_score = case(
+        (models.Interaction.action == "like", 2),
+        (models.Interaction.action == "save", 2),
+        (models.Interaction.action == "replay", 1),
+        (models.Interaction.action == "complete", 1),
+        (models.Interaction.action == "skip", -2),
+        else_=0,
+    )
+    artist_scores = (
+        db.query(
+            func.lower(models.Song.artist).label("artist"),
+            func.sum(artist_action_score).label("score"),
+        )
+        .join(models.Clip, models.Clip.song_id == models.Song.id)
+        .join(
+            models.Interaction,
+            models.Interaction.clip_id == models.Clip.id,
+        )
+        .filter(
+            models.Interaction.user_id == user_id,
+            models.Song.artist.isnot(None),
+        )
+        .group_by(func.lower(models.Song.artist))
         .subquery()
     )
 
@@ -688,6 +765,7 @@ def get_personalized_feed(
 
     total_score = (
         func.coalesce(genre_scores.c.score, literal(0))
+        + func.coalesce(artist_scores.c.score, literal(0))
         + func.coalesce(collaborative_scores.c.score, literal(0))
     )
 
@@ -713,6 +791,10 @@ def get_personalized_feed(
             .join(ranked_clips, models.Clip.id == ranked_clips.c.clip_id)
             .outerjoin(genre_scores, models.Song.genre == genre_scores.c.genre)
             .outerjoin(
+                artist_scores,
+                func.lower(models.Song.artist) == artist_scores.c.artist,
+            )
+            .outerjoin(
                 collaborative_scores,
                 models.Clip.id == collaborative_scores.c.clip_id,
             )
@@ -726,6 +808,10 @@ def get_personalized_feed(
             )
             .join(models.Song, models.Clip.song_id == models.Song.id)
             .outerjoin(genre_scores, models.Song.genre == genre_scores.c.genre)
+            .outerjoin(
+                artist_scores,
+                func.lower(models.Song.artist) == artist_scores.c.artist,
+            )
             .outerjoin(
                 collaborative_scores,
                 models.Clip.id == collaborative_scores.c.clip_id,
@@ -811,7 +897,9 @@ def get_personalized_feed(
     else:
         next_cursor = None
 
-    return {
+    payload = {
         "items": items,
         "next_cursor": next_cursor,
     }
+    cache.cache_set_json(cache_key, payload, ttl_seconds=45)
+    return payload
